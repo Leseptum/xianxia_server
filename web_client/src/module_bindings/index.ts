@@ -43,8 +43,10 @@ import KarteErstellenReducer from "./karte_erstellen_reducer";
 import LoginReducer from "./login_reducer";
 import NpcErstellenReducer from "./npc_erstellen_reducer";
 import NpcLoeschenReducer from "./npc_loeschen_reducer";
+import NpcsMassenSpawnenReducer from "./npcs_massen_spawnen_reducer";
 import NpcVerschiebenReducer from "./npc_verschieben_reducer";
 import QiSammelnReducer from "./qi_sammeln_reducer";
+import QiSpendenReducer from "./qi_spenden_reducer";
 import RegisterReducer from "./register_reducer";
 import SetEditorPasswordReducer from "./set_editor_password_reducer";
 import SpielerLoeschenReducer from "./spieler_loeschen_reducer";
@@ -55,10 +57,15 @@ import UpdatePositionReducer from "./update_position_reducer";
 
 // Import all table schema definitions
 import EditorSessionRow from "./editor_session_table";
+import GebaeudeRow from "./gebaeude_table";
 import LoginAttemptRow from "./login_attempt_table";
 import NpcRow from "./npc_table";
 import NpcTickTimerRow from "./npc_tick_timer_table";
+import OekoTickTimerRow from "./oeko_tick_timer_table";
 import PlayerRow from "./player_table";
+import RufRow from "./ruf_table";
+import SiedlungRow from "./siedlung_table";
+import SippeRow from "./sippe_table";
 import StandardMapRow from "./standard_map_table";
 import WorldMetaRow from "./world_meta_table";
 import WorldTileRow from "./world_tile_table";
@@ -78,6 +85,24 @@ const tablesSchema = __schema({
       { name: 'editor_session_owner_key', constraint: 'unique', columns: ['owner'] },
     ],
   }, EditorSessionRow),
+  gebaeude: __table({
+    name: 'gebaeude',
+    indexes: [
+      { accessor: 'GebaeudeId', name: 'gebaeude_gebaeude_id_idx_btree', algorithm: 'btree', columns: [
+        'gebaeudeId',
+      ] },
+      { accessor: 'MapId', name: 'gebaeude_map_id_idx_btree', algorithm: 'btree', columns: [
+        'mapId',
+      ] },
+      { accessor: 'TileKey', name: 'gebaeude_tile_key_idx_btree', algorithm: 'btree', columns: [
+        'tileKey',
+      ] },
+    ],
+    constraints: [
+      { name: 'gebaeude_gebaeude_id_key', constraint: 'unique', columns: ['gebaeudeId'] },
+      { name: 'gebaeude_tile_key_key', constraint: 'unique', columns: ['tileKey'] },
+    ],
+  }, GebaeudeRow),
   loginAttempt: __table({
     name: 'login_attempt',
     indexes: [
@@ -114,6 +139,17 @@ const tablesSchema = __schema({
       { name: 'npc_tick_timer_scheduled_id_key', constraint: 'unique', columns: ['scheduledId'] },
     ],
   }, NpcTickTimerRow),
+  oekoTickTimer: __table({
+    name: 'oeko_tick_timer',
+    indexes: [
+      { accessor: 'ScheduledId', name: 'oeko_tick_timer_scheduled_id_idx_btree', algorithm: 'btree', columns: [
+        'scheduledId',
+      ] },
+    ],
+    constraints: [
+      { name: 'oeko_tick_timer_scheduled_id_key', constraint: 'unique', columns: ['scheduledId'] },
+    ],
+  }, OekoTickTimerRow),
   player: __table({
     name: 'player',
     indexes: [
@@ -128,6 +164,48 @@ const tablesSchema = __schema({
       { name: 'player_player_id_key', constraint: 'unique', columns: ['playerId'] },
     ],
   }, PlayerRow),
+  ruf: __table({
+    name: 'ruf',
+    indexes: [
+      { accessor: 'PlayerId', name: 'ruf_player_id_idx_btree', algorithm: 'btree', columns: [
+        'playerId',
+      ] },
+      { accessor: 'RufId', name: 'ruf_ruf_id_idx_btree', algorithm: 'btree', columns: [
+        'rufId',
+      ] },
+    ],
+    constraints: [
+      { name: 'ruf_ruf_id_key', constraint: 'unique', columns: ['rufId'] },
+    ],
+  }, RufRow),
+  siedlung: __table({
+    name: 'siedlung',
+    indexes: [
+      { accessor: 'MapId', name: 'siedlung_map_id_idx_btree', algorithm: 'btree', columns: [
+        'mapId',
+      ] },
+      { accessor: 'SiedlungId', name: 'siedlung_siedlung_id_idx_btree', algorithm: 'btree', columns: [
+        'siedlungId',
+      ] },
+    ],
+    constraints: [
+      { name: 'siedlung_siedlung_id_key', constraint: 'unique', columns: ['siedlungId'] },
+    ],
+  }, SiedlungRow),
+  sippe: __table({
+    name: 'sippe',
+    indexes: [
+      { accessor: 'MapId', name: 'sippe_map_id_idx_btree', algorithm: 'btree', columns: [
+        'mapId',
+      ] },
+      { accessor: 'SippeId', name: 'sippe_sippe_id_idx_btree', algorithm: 'btree', columns: [
+        'sippeId',
+      ] },
+    ],
+    constraints: [
+      { name: 'sippe_sippe_id_key', constraint: 'unique', columns: ['sippeId'] },
+    ],
+  }, SippeRow),
   standardMap: __table({
     name: 'standard_map',
     indexes: [
@@ -177,8 +255,10 @@ const reducersSchema = __reducers(
   __reducerSchema("login", LoginReducer),
   __reducerSchema("npc_erstellen", NpcErstellenReducer),
   __reducerSchema("npc_loeschen", NpcLoeschenReducer),
+  __reducerSchema("npcs_massen_spawnen", NpcsMassenSpawnenReducer),
   __reducerSchema("npc_verschieben", NpcVerschiebenReducer),
   __reducerSchema("qi_sammeln", QiSammelnReducer),
+  __reducerSchema("qi_spenden", QiSpendenReducer),
   __reducerSchema("register", RegisterReducer),
   __reducerSchema("set_editor_password", SetEditorPasswordReducer),
   __reducerSchema("spieler_loeschen", SpielerLoeschenReducer),
@@ -194,14 +274,24 @@ type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "ta
   tables: typeof tablesSchema.schemaType.tables & {
     /** @deprecated Use `editorSession` instead. This alias will be removed in the next major version. */
     readonly "EditorSession": Omit<typeof tablesSchema.schemaType.tables["editorSession"], "accessorName"> & { readonly accessorName: "EditorSession" };
+    /** @deprecated Use `gebaeude` instead. This alias will be removed in the next major version. */
+    readonly "Gebaeude": Omit<typeof tablesSchema.schemaType.tables["gebaeude"], "accessorName"> & { readonly accessorName: "Gebaeude" };
     /** @deprecated Use `loginAttempt` instead. This alias will be removed in the next major version. */
     readonly "LoginAttempt": Omit<typeof tablesSchema.schemaType.tables["loginAttempt"], "accessorName"> & { readonly accessorName: "LoginAttempt" };
     /** @deprecated Use `npc` instead. This alias will be removed in the next major version. */
     readonly "Npc": Omit<typeof tablesSchema.schemaType.tables["npc"], "accessorName"> & { readonly accessorName: "Npc" };
     /** @deprecated Use `npcTickTimer` instead. This alias will be removed in the next major version. */
     readonly "NpcTickTimer": Omit<typeof tablesSchema.schemaType.tables["npcTickTimer"], "accessorName"> & { readonly accessorName: "NpcTickTimer" };
+    /** @deprecated Use `oekoTickTimer` instead. This alias will be removed in the next major version. */
+    readonly "OekoTickTimer": Omit<typeof tablesSchema.schemaType.tables["oekoTickTimer"], "accessorName"> & { readonly accessorName: "OekoTickTimer" };
     /** @deprecated Use `player` instead. This alias will be removed in the next major version. */
     readonly "Player": Omit<typeof tablesSchema.schemaType.tables["player"], "accessorName"> & { readonly accessorName: "Player" };
+    /** @deprecated Use `ruf` instead. This alias will be removed in the next major version. */
+    readonly "Ruf": Omit<typeof tablesSchema.schemaType.tables["ruf"], "accessorName"> & { readonly accessorName: "Ruf" };
+    /** @deprecated Use `siedlung` instead. This alias will be removed in the next major version. */
+    readonly "Siedlung": Omit<typeof tablesSchema.schemaType.tables["siedlung"], "accessorName"> & { readonly accessorName: "Siedlung" };
+    /** @deprecated Use `sippe` instead. This alias will be removed in the next major version. */
+    readonly "Sippe": Omit<typeof tablesSchema.schemaType.tables["sippe"], "accessorName"> & { readonly accessorName: "Sippe" };
     /** @deprecated Use `standardMap` instead. This alias will be removed in the next major version. */
     readonly "StandardMap": Omit<typeof tablesSchema.schemaType.tables["standardMap"], "accessorName"> & { readonly accessorName: "StandardMap" };
     /** @deprecated Use `worldMeta` instead. This alias will be removed in the next major version. */
@@ -227,10 +317,15 @@ const REMOTE_MODULE = {
 
 const tableAccessorAliases = {
   "EditorSession": "editorSession",
+  "Gebaeude": "gebaeude",
   "LoginAttempt": "loginAttempt",
   "Npc": "npc",
   "NpcTickTimer": "npcTickTimer",
+  "OekoTickTimer": "oekoTickTimer",
   "Player": "player",
+  "Ruf": "ruf",
+  "Siedlung": "siedlung",
+  "Sippe": "sippe",
   "StandardMap": "standardMap",
   "WorldMeta": "worldMeta",
   "WorldTile": "worldTile",
@@ -256,14 +351,24 @@ type __DbViewBase = __DbConnectionImpl<typeof REMOTE_MODULE>["db"];
 export type DbView = __DbViewBase & {
   /** @deprecated Use `editorSession` instead. This alias will be removed in the next major version. */
   readonly "EditorSession": __DbViewBase["editorSession"];
+  /** @deprecated Use `gebaeude` instead. This alias will be removed in the next major version. */
+  readonly "Gebaeude": __DbViewBase["gebaeude"];
   /** @deprecated Use `loginAttempt` instead. This alias will be removed in the next major version. */
   readonly "LoginAttempt": __DbViewBase["loginAttempt"];
   /** @deprecated Use `npc` instead. This alias will be removed in the next major version. */
   readonly "Npc": __DbViewBase["npc"];
   /** @deprecated Use `npcTickTimer` instead. This alias will be removed in the next major version. */
   readonly "NpcTickTimer": __DbViewBase["npcTickTimer"];
+  /** @deprecated Use `oekoTickTimer` instead. This alias will be removed in the next major version. */
+  readonly "OekoTickTimer": __DbViewBase["oekoTickTimer"];
   /** @deprecated Use `player` instead. This alias will be removed in the next major version. */
   readonly "Player": __DbViewBase["player"];
+  /** @deprecated Use `ruf` instead. This alias will be removed in the next major version. */
+  readonly "Ruf": __DbViewBase["ruf"];
+  /** @deprecated Use `siedlung` instead. This alias will be removed in the next major version. */
+  readonly "Siedlung": __DbViewBase["siedlung"];
+  /** @deprecated Use `sippe` instead. This alias will be removed in the next major version. */
+  readonly "Sippe": __DbViewBase["sippe"];
   /** @deprecated Use `standardMap` instead. This alias will be removed in the next major version. */
   readonly "StandardMap": __DbViewBase["standardMap"];
   /** @deprecated Use `worldMeta` instead. This alias will be removed in the next major version. */
@@ -276,14 +381,24 @@ type __TablesBase = __QueryBuilder<typeof tablesSchema.schemaType>;
 export type Tables = __TablesBase & {
   /** @deprecated Use `editorSession` instead. This alias will be removed in the next major version. */
   readonly "EditorSession": __TablesBase["editorSession"];
+  /** @deprecated Use `gebaeude` instead. This alias will be removed in the next major version. */
+  readonly "Gebaeude": __TablesBase["gebaeude"];
   /** @deprecated Use `loginAttempt` instead. This alias will be removed in the next major version. */
   readonly "LoginAttempt": __TablesBase["loginAttempt"];
   /** @deprecated Use `npc` instead. This alias will be removed in the next major version. */
   readonly "Npc": __TablesBase["npc"];
   /** @deprecated Use `npcTickTimer` instead. This alias will be removed in the next major version. */
   readonly "NpcTickTimer": __TablesBase["npcTickTimer"];
+  /** @deprecated Use `oekoTickTimer` instead. This alias will be removed in the next major version. */
+  readonly "OekoTickTimer": __TablesBase["oekoTickTimer"];
   /** @deprecated Use `player` instead. This alias will be removed in the next major version. */
   readonly "Player": __TablesBase["player"];
+  /** @deprecated Use `ruf` instead. This alias will be removed in the next major version. */
+  readonly "Ruf": __TablesBase["ruf"];
+  /** @deprecated Use `siedlung` instead. This alias will be removed in the next major version. */
+  readonly "Siedlung": __TablesBase["siedlung"];
+  /** @deprecated Use `sippe` instead. This alias will be removed in the next major version. */
+  readonly "Sippe": __TablesBase["sippe"];
   /** @deprecated Use `standardMap` instead. This alias will be removed in the next major version. */
   readonly "StandardMap": __TablesBase["standardMap"];
   /** @deprecated Use `worldMeta` instead. This alias will be removed in the next major version. */

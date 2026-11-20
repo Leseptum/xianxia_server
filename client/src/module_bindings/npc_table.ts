@@ -19,4 +19,5 @@ export default __t.row({
   posY: __t.i16().name("pos_y"),
   hp: __t.u16(),
   hpMaximum: __t.u16().name("hp_maximum"),
+  sippeId: __t.u64().name("sippe_id"),
 });

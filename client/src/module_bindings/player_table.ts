@@ -19,4 +19,8 @@ export default __t.row({
   stufe: __t.u8(),
   posX: __t.f32().name("pos_x"),
   posY: __t.f32().name("pos_y"),
+  hp: __t.u16(),
+  hpMaximum: __t.u16().name("hp_maximum"),
+  tode: __t.u32(),
+  online: __t.bool(),
 });

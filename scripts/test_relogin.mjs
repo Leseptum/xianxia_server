@@ -12,8 +12,8 @@
 // scripts/smoketest.sh's header comment) so it needs a real second WebSocket
 // connection/Identity, i.e. this script.
 //
-// Usage: node scripts/test_relogin.mjs
-// Always targets the local dev instance (ws://localhost:3000) - this is a
+// Usage: node scripts/test_relogin.mjs [ws://host:port]
+// Defaults to the local dev instance (ws://localhost:3000) - this is a
 // dev-iteration regression check, not something to run against maincloud.
 
 import { createHash } from "node:crypto";
@@ -39,6 +39,7 @@ function sha256Hex(text) {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+// Must match Player's field order in Lib.cs exactly (rows decode positionally).
 const PlayerRow = t.row({
   playerId: t.u64().primaryKey().name("player_id"),
   mapId: t.u32().name("map_id"),
@@ -48,6 +49,10 @@ const PlayerRow = t.row({
   stufe: t.u8(),
   posX: t.f32().name("pos_x"),
   posY: t.f32().name("pos_y"),
+  hp: t.u16(),
+  hpMaximum: t.u16().name("hp_maximum"),
+  tode: t.u32(),
+  online: t.bool(),
 });
 const LoginAttemptRow = t.row({
   playerId: t.u64().primaryKey().name("player_id"),
@@ -116,7 +121,7 @@ async function openConnection() {
   let conn;
   await new Promise((resolve, reject) => {
     conn = DbConnection.builder()
-      .withUri("ws://localhost:3000")
+      .withUri(process.argv[2] ?? "ws://localhost:3000")
       .withDatabaseName("xianxia")
       // No withToken(): every call gets a brand-new Identity, simulating a
       // fresh browser tab / cleared sessionStorage / a different device.

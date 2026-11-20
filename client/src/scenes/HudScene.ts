@@ -13,7 +13,7 @@ const GAP = 8;
 const MARGIN = 12;
 const HUD_DEPTH = 10; // über dem Karten-Overlay (Tiefe 0-2)
 const PANEL_W = QI_BAR_WIDTH + 24;
-const PANEL_H = 74;
+const PANEL_H = 112;
 const SMALL_W = 100;
 const SMALL_H = 32;
 
@@ -36,9 +36,13 @@ export class HudScene extends Phaser.Scene {
   private qiText!: Phaser.GameObjects.Text;
   private qiBarBg!: Phaser.GameObjects.Rectangle;
   private qiBarFill!: Phaser.GameObjects.Rectangle;
+  private hpText!: Phaser.GameObjects.Text;
+  private hpBarBg!: Phaser.GameObjects.Rectangle;
+  private hpBarFill!: Phaser.GameObjects.Rectangle;
   private collectButton!: Button;
   private breakthroughButton!: Button;
   private attackButton!: Button;
+  private donateButton!: Button;
   private mapButton!: Button;
   private logoutButton!: Button;
   private helpText!: Phaser.GameObjects.Text;
@@ -66,12 +70,18 @@ export class HudScene extends Phaser.Scene {
     this.qiBarBg = this.add.rectangle(0, 0, QI_BAR_WIDTH, 14, 0x23232d).setOrigin(0, 0).setStrokeStyle(1, 0x50505a);
     this.qiBarFill = this.add.rectangle(0, 0, 0, 14, 0x6ec8ff).setOrigin(0, 0);
     this.qiText = this.add.text(0, 0, "", { fontFamily: FONT, fontSize: "12px", color: "#c8c8d2", resolution: 2 });
+    this.hpBarBg = this.add.rectangle(0, 0, QI_BAR_WIDTH, 14, 0x23232d).setOrigin(0, 0).setStrokeStyle(1, 0x50505a);
+    this.hpBarFill = this.add.rectangle(0, 0, 0, 14, 0x5ad65a).setOrigin(0, 0);
+    this.hpText = this.add.text(0, 0, "", { fontFamily: FONT, fontSize: "12px", color: "#c8c8d2", resolution: 2 });
 
     this.collectButton = new Button(this, "Qi sammeln", ACTION_W, ACTION_H, 0x2f6f4f, () => this.session.collectQi());
     this.breakthroughButton = new Button(this, "Durchbruch", ACTION_W, ACTION_H, 0x6f4f9f, () => {
       void this.session.breakthrough();
     });
     this.attackButton = new Button(this, "Angreifen", ACTION_W, ACTION_H, 0x9f3f3f, () => this.session.attack());
+    this.donateButton = new Button(this, "Qi spenden", ACTION_W, ACTION_H, 0x9f7f2f, () => {
+      void this.session.donate();
+    });
     this.mapButton = new Button(this, "Karte (M)", SMALL_W, SMALL_H, 0x3a3a4a, () => this.mapOverlay.toggle());
     this.logoutButton = new Button(this, "Logout", SMALL_W, SMALL_H, 0x3a3a4a, () => this.client.logout());
 
@@ -104,9 +114,13 @@ export class HudScene extends Phaser.Scene {
       this.qiBarBg,
       this.qiBarFill,
       this.qiText,
+      this.hpBarBg,
+      this.hpBarFill,
+      this.hpText,
       this.collectButton,
       this.breakthroughButton,
       this.attackButton,
+      this.donateButton,
       this.mapButton,
       this.logoutButton,
       this.helpText,
@@ -142,6 +156,7 @@ export class HudScene extends Phaser.Scene {
   update(): void {
     // Hängt an der (vorhergesagten) eigenen Position und an NPC-Bewegungen - jeden Frame prüfen.
     this.attackButton.setEnabled(this.session.localPlayer !== undefined && this.session.nearestAttackTarget() !== null);
+    this.donateButton.setEnabled(this.session.localPlayer !== undefined && this.session.nearestDonationTarget() !== null);
     this.mapOverlay.update();
   }
 
@@ -151,6 +166,8 @@ export class HudScene extends Phaser.Scene {
       this.nameText.setText("Warte auf Server-Daten...");
       this.qiText.setText("");
       this.qiBarFill.setSize(0, 14);
+      this.hpText.setText("");
+      this.hpBarFill.setSize(0, 14);
       this.collectButton.setEnabled(false);
       this.breakthroughButton.setEnabled(false);
       return;
@@ -159,6 +176,10 @@ export class HudScene extends Phaser.Scene {
     this.qiText.setText(`Qi: ${local.qi} / ${local.qiMaximum}`);
     const ratio = local.qiMaximum === 0n ? 0 : Math.min(Number(local.qi) / Number(local.qiMaximum), 1);
     this.qiBarFill.setSize(QI_BAR_WIDTH * ratio, 14);
+    this.hpText.setText(`HP: ${local.hp} / ${local.hpMaximum}`);
+    const hpRatio = local.hpMaximum === 0 ? 0 : Math.min(Math.max(local.hp / local.hpMaximum, 0), 1);
+    this.hpBarFill.setSize(QI_BAR_WIDTH * hpRatio, 14);
+    this.hpBarFill.setFillStyle(hpRatio > 0.5 ? 0x5ad65a : hpRatio > 0.25 ? 0xe0c040 : 0xe05050);
     this.collectButton.setEnabled(true);
     this.breakthroughButton.setEnabled(local.qi >= local.qiMaximum);
   }
@@ -180,6 +201,9 @@ export class HudScene extends Phaser.Scene {
     this.qiBarBg.setPosition(MARGIN + 12, MARGIN + 36);
     this.qiBarFill.setPosition(MARGIN + 12, MARGIN + 36);
     this.qiText.setPosition(MARGIN + 12, MARGIN + 53);
+    this.hpBarBg.setPosition(MARGIN + 12, MARGIN + 74);
+    this.hpBarFill.setPosition(MARGIN + 12, MARGIN + 74);
+    this.hpText.setPosition(MARGIN + 12, MARGIN + 91);
 
     // Karte/Logout oben rechts - passt das nicht neben das Panel, rutschen sie darunter.
     const smallRowW = 2 * SMALL_W + GAP;
@@ -189,7 +213,7 @@ export class HudScene extends Phaser.Scene {
     this.mapButton.setPosition(width - MARGIN - SMALL_W - GAP - SMALL_W / 2, smallY);
 
     // Aktions-Buttons unten rechts: nebeneinander, oder bei schmalem Fenster übereinander.
-    const actions = [this.collectButton, this.breakthroughButton, this.attackButton];
+    const actions = [this.collectButton, this.breakthroughButton, this.attackButton, this.donateButton];
     const rowWidth = actions.length * ACTION_W + (actions.length - 1) * GAP;
     const asRow = width >= rowWidth + 2 * MARGIN + 340;
     actions.forEach((button, i) => {

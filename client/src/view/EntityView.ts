@@ -69,6 +69,11 @@ export class EntityView {
     if (this.label.text !== text) this.label.setText(text);
   }
 
+  /** Färbung nachträglich ändern (z. B. Sippenfarbe, sobald die Sippe bekannt ist). */
+  setTint(tint: number): void {
+    this.sprite.setTint(tint);
+  }
+
   setHp(hp: number, max: number): void {
     const scene = this.sprite.scene;
     if (!this.hpBg || !this.hpFill) {

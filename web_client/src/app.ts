@@ -140,6 +140,8 @@ interface PlayerState {
   stufe: number;
   posX: number;
   posY: number;
+  hp: number;
+  hpMaximum: number;
 }
 
 export function toPlayerState(row: PlayerRow): PlayerState {
@@ -151,6 +153,8 @@ export function toPlayerState(row: PlayerRow): PlayerState {
     stufe: row.stufe,
     posX: row.posX,
     posY: row.posY,
+    hp: row.hp,
+    hpMaximum: row.hpMaximum,
   };
 }
 
@@ -395,7 +399,7 @@ function updateHud(): void {
     breakthroughButton.disabled = true;
     return;
   }
-  document.getElementById("hud-name")!.textContent = `${local.name} - Stufe ${local.stufe}`;
+  document.getElementById("hud-name")!.textContent = `${local.name} - Stufe ${local.stufe} - HP ${local.hp}/${local.hpMaximum}`;
   document.getElementById("qi-text")!.textContent = `Qi: ${local.qi} / ${local.qiMaximum}`;
   const ratio = local.qiMaximum === 0n ? 0 : Math.min(Number(local.qi) / Number(local.qiMaximum), 1);
   (document.getElementById("qi-bar-fill") as HTMLElement).style.width = `${ratio * 100}%`;

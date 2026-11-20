@@ -41,7 +41,8 @@ export const CONFIG = {
 
   // Interpolation zwischen Positionsupdates (src/logic/interpolation.ts).
   // Spieler laufen im STEP_INTERVAL_MS-Takt -> gleiche Dauer ergibt eine durchgehende
-  // Laufbewegung. NPCs ziehen nur alle 3 s (NPC_TICK_INTERVALL in Lib.cs) ein Feld weiter.
+  // Laufbewegung. NPCs ziehen jede Sekunde (NPC_TICK_INTERVALL in spacetimedb/Npcs.cs) ein
+  // Feld weiter, beim Sprint (Jagd/Flucht) zwei - bleibt unter SNAP_DISTANCE.
   PLAYER_MOVE_MS: 150,
   NPC_MOVE_MS: 600,
   // Ab dieser Sprungweite (Tschebyschew, in Kacheln) wird nicht mehr gelaufen, sondern

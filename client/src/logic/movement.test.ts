@@ -112,4 +112,15 @@ describe("PredictedPosition", () => {
     expect(p.pendingSteps).toBe(0);
     expect(p.settle({ x: 3, y: 3 })).toBe(true); // never goes below zero pending
   });
+
+  it("reset jumps immediately even with steps in flight, then settles against the server", () => {
+    const p = new PredictedPosition(10, 10);
+    p.tryStep(right, all, 100, 100); // in flight towards 11,10 when the player dies
+    p.reset(50.7, 60.2); // respawn
+    expect([p.x, p.y]).toEqual([50, 60]);
+    expect(p.pendingSteps).toBe(1);
+    // the server rejected the stale step (not adjacent to the respawn point)
+    expect(p.settle({ x: 50, y: 60 })).toBe(false);
+    expect([p.x, p.y]).toEqual([50, 60]);
+  });
 });

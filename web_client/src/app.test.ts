@@ -36,6 +36,10 @@ describe("toPlayerState", () => {
       stufe: 2,
       posX: 130.5,
       posY: 64,
+      hp: 80,
+      hpMaximum: 120,
+      tode: 3,
+      online: true,
     } as PlayerRow;
 
     expect(toPlayerState(row)).toEqual({
@@ -46,6 +50,8 @@ describe("toPlayerState", () => {
       stufe: 2,
       posX: 130.5,
       posY: 64,
+      hp: 80,
+      hpMaximum: 120,
     });
   });
 });

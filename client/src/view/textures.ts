@@ -9,6 +9,9 @@ export const TEXTURES = {
   player: "player",
   creature: "creature",
   ring: "ring",
+  huette: "gebaeude-huette",
+  lager: "gebaeude-lager",
+  feld: "gebaeude-feld",
 } as const;
 
 export const BIOM_COUNT = 6; // Biom-Enum in Lib.cs: Wasser..Schnee = 0..5
@@ -27,6 +30,8 @@ export function tileIndexForBiom(biom: number | null): number {
 export const FEET_ORIGIN = {
   [TEXTURES.player]: { x: 0.5, y: 41 / 46 },
   [TEXTURES.creature]: { x: 0.5, y: 26 / 30 },
+  [TEXTURES.huette]: { x: 0.5, y: 52 / 56 },
+  [TEXTURES.lager]: { x: 0.5, y: 46 / 50 },
 } as const;
 
 export function createPlaceholderTextures(scene: Phaser.Scene, tileWidth: number, tileHeight: number): void {
@@ -34,6 +39,9 @@ export function createPlaceholderTextures(scene: Phaser.Scene, tileWidth: number
   createPlayerTexture(scene);
   createCreatureTexture(scene);
   createRingTexture(scene);
+  createHutTexture(scene);
+  createStorehouseTexture(scene);
+  createFieldTexture(scene, tileWidth, tileHeight);
 }
 
 /**
@@ -176,5 +184,84 @@ function createRingTexture(scene: Phaser.Scene): void {
   ctx.beginPath();
   ctx.ellipse(22, 11, 19, 9, 0, 0, Math.PI * 2);
   ctx.stroke();
+  tex.refresh();
+}
+
+/** Hütte: Lehmwände + Strohdach, aufrecht, Fußpunkt unten (FEET_ORIGIN). */
+function createHutTexture(scene: Phaser.Scene): void {
+  const tex = scene.textures.createCanvas(TEXTURES.huette, 56, 56);
+  if (!tex) throw new Error("Konnte Hütten-Textur nicht anlegen.");
+  const ctx = tex.getContext();
+  ctx.fillStyle = "rgba(0,0,0,0.35)";
+  ctx.beginPath();
+  ctx.ellipse(28, 52, 24, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#2a1a10";
+  ctx.lineWidth = 1.5;
+  ctx.fillStyle = "#b98a5a"; // Wände
+  ctx.fillRect(9, 28, 38, 24);
+  ctx.strokeRect(9, 28, 38, 24);
+  ctx.fillStyle = "#5a3a20"; // Tür
+  ctx.fillRect(24, 38, 9, 14);
+  ctx.fillStyle = "#d8b45a"; // Strohdach
+  ctx.beginPath();
+  ctx.moveTo(3, 30);
+  ctx.lineTo(28, 6);
+  ctx.lineTo(53, 30);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  tex.refresh();
+}
+
+/** Lager: breiter Holzschuppen mit Fässern. */
+function createStorehouseTexture(scene: Phaser.Scene): void {
+  const tex = scene.textures.createCanvas(TEXTURES.lager, 60, 50);
+  if (!tex) throw new Error("Konnte Lager-Textur nicht anlegen.");
+  const ctx = tex.getContext();
+  ctx.fillStyle = "rgba(0,0,0,0.35)";
+  ctx.beginPath();
+  ctx.ellipse(30, 46, 27, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#20140a";
+  ctx.lineWidth = 1.5;
+  ctx.fillStyle = "#8a5a32"; // Bretterwand
+  ctx.fillRect(5, 18, 50, 28);
+  ctx.strokeRect(5, 18, 50, 28);
+  ctx.strokeStyle = "rgba(32,20,10,0.5)";
+  for (let x = 13; x < 55; x += 8) {
+    ctx.beginPath();
+    ctx.moveTo(x, 18);
+    ctx.lineTo(x, 46);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "#20140a";
+  ctx.fillStyle = "#6a4a3a"; // Pultdach
+  ctx.beginPath();
+  ctx.moveTo(1, 20);
+  ctx.lineTo(8, 6);
+  ctx.lineTo(52, 6);
+  ctx.lineTo(59, 20);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  tex.refresh();
+}
+
+/** Feld: flaches Ackerrechteck mit Furchen, liegt auf dem Boden (eine Kachel groß). */
+function createFieldTexture(scene: Phaser.Scene, w: number, h: number): void {
+  const tex = scene.textures.createCanvas(TEXTURES.feld, w, h);
+  if (!tex) throw new Error("Konnte Feld-Textur nicht anlegen.");
+  const ctx = tex.getContext();
+  ctx.fillStyle = "#7a5a32";
+  ctx.fillRect(3, 3, w - 6, h - 6);
+  ctx.strokeStyle = "#9cc85a";
+  ctx.lineWidth = 3;
+  for (let y = 10; y < h - 6; y += 9) {
+    ctx.beginPath();
+    ctx.moveTo(8, y);
+    ctx.lineTo(w - 8, y);
+    ctx.stroke();
+  }
   tex.refresh();
 }

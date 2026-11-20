@@ -101,6 +101,16 @@ export class PredictedPosition {
     return this.adopt(pos);
   }
 
+  /**
+   * Harter Sprung, der laufende Schritte überholt (Tod + Respawn). Noch unterwegs befindliche
+   * Schritte lehnt der Server ab (nicht benachbart zur neuen Position); wenn der letzte davon
+   * abgeschlossen ist, gleicht settle() wie gewohnt mit der Serverzeile ab.
+   */
+  reset(x: number, y: number): void {
+    this.x = Math.floor(x);
+    this.y = Math.floor(y);
+  }
+
   private adopt(pos: Point): boolean {
     // Floor wie web_client - der Server speichert ganze Kacheln als float, prüft mit (int).
     const x = Math.floor(pos.x);

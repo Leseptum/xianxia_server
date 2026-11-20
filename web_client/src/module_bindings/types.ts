@@ -28,11 +28,29 @@ export const EditorSession = __t.object("EditorSession", {
 });
 export type EditorSession = __Infer<typeof EditorSession>;
 
+export const Gebaeude = __t.object("Gebaeude", {
+  gebaeudeId: __t.u64(),
+  mapId: __t.u32(),
+  tileKey: __t.u64(),
+  siedlungId: __t.u64(),
+  typ: __t.u8(),
+  x: __t.i16(),
+  y: __t.i16(),
+  fortschritt: __t.u8(),
+});
+export type Gebaeude = __Infer<typeof Gebaeude>;
+
 export const LoginAttempt = __t.object("LoginAttempt", {
   playerId: __t.u64(),
   success: __t.bool(),
 });
 export type LoginAttempt = __Infer<typeof LoginAttempt>;
+
+export const Nachwuchs = __t.object("Nachwuchs", {
+  tileId: __t.u64(),
+  faelligAbUs: __t.i64(),
+});
+export type Nachwuchs = __Infer<typeof Nachwuchs>;
 
 export const Npc = __t.object("Npc", {
   npcId: __t.u64(),
@@ -43,6 +61,7 @@ export const Npc = __t.object("Npc", {
   posY: __t.i16(),
   hp: __t.u16(),
   hpMaximum: __t.u16(),
+  sippeId: __t.u64(),
 });
 export type Npc = __Infer<typeof Npc>;
 
@@ -51,6 +70,29 @@ export const NpcTickTimer = __t.object("NpcTickTimer", {
   scheduledAt: __t.scheduleAt(),
 });
 export type NpcTickTimer = __Infer<typeof NpcTickTimer>;
+
+export const NpcZustand = __t.object("NpcZustand", {
+  npcId: __t.u64(),
+  mapId: __t.u32(),
+  geburtUs: __t.i64(),
+  letzteMahlzeitUs: __t.i64(),
+  letzteFortpflanzungUs: __t.i64(),
+  sprintSeitUs: __t.i64(),
+  gruppeId: __t.u64(),
+  feindNpcId: __t.u64(),
+  feindSpielerId: __t.u64(),
+  feindBisUs: __t.i64(),
+  aufgabe: __t.u8(),
+  zielX: __t.i16(),
+  zielY: __t.i16(),
+});
+export type NpcZustand = __Infer<typeof NpcZustand>;
+
+export const OekoTickTimer = __t.object("OekoTickTimer", {
+  scheduledId: __t.u64(),
+  scheduledAt: __t.scheduleAt(),
+});
+export type OekoTickTimer = __Infer<typeof OekoTickTimer>;
 
 export const Player = __t.object("Player", {
   playerId: __t.u64(),
@@ -61,6 +103,10 @@ export const Player = __t.object("Player", {
   stufe: __t.u8(),
   posX: __t.f32(),
   posY: __t.f32(),
+  hp: __t.u16(),
+  hpMaximum: __t.u16(),
+  tode: __t.u32(),
+  online: __t.bool(),
 });
 export type Player = __Infer<typeof Player>;
 
@@ -70,11 +116,47 @@ export const PlayerSession = __t.object("PlayerSession", {
 });
 export type PlayerSession = __Infer<typeof PlayerSession>;
 
+export const Ruf = __t.object("Ruf", {
+  rufId: __t.u64(),
+  playerId: __t.u64(),
+  sippeId: __t.u64(),
+  wert: __t.i32(),
+});
+export type Ruf = __Infer<typeof Ruf>;
+
+export const Siedlung = __t.object("Siedlung", {
+  siedlungId: __t.u64(),
+  mapId: __t.u32(),
+  sippeId: __t.u64(),
+  name: __t.string(),
+  zentrumX: __t.i16(),
+  zentrumY: __t.i16(),
+  holz: __t.u32(),
+  erz: __t.u32(),
+  nahrung: __t.u32(),
+});
+export type Siedlung = __Infer<typeof Siedlung>;
+
+export const Sippe = __t.object("Sippe", {
+  sippeId: __t.u64(),
+  mapId: __t.u32(),
+  name: __t.string(),
+  farbe: __t.u32(),
+  siedlungId: __t.u64(),
+});
+export type Sippe = __Infer<typeof Sippe>;
+
 export const StandardMap = __t.object("StandardMap", {
   id: __t.u32(),
   mapId: __t.u32(),
 });
 export type StandardMap = __Infer<typeof StandardMap>;
+
+export const TerrainStand = __t.object("TerrainStand", {
+  mapId: __t.u32(),
+  version: __t.u64(),
+});
+export type TerrainStand = __Infer<typeof TerrainStand>;
 
 export const WorldMeta = __t.object("WorldMeta", {
   mapId: __t.u32(),

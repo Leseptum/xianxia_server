@@ -16,9 +16,11 @@
 # sharing an XDG_CONFIG_HOME act on the same player; a fresh one each run
 # means `register` genuinely gets exercised fresh every time).
 #
-# Usage: scripts/smoketest.sh [local|maincloud]
+# Usage: scripts/smoketest.sh [local|maincloud|http://host:port]
 #   local     -> spacetime call/sql --server local xianxia ...  (default)
 #   maincloud -> spacetime call/sql xianxia ...
+#   http(s):// -> spacetime call/sql --server <url> xianxia ... (e.g. an isolated
+#                 throwaway server, see CLAUDE.md)
 #
 # Defaults to `local` (unlike publish.sh/players.sh, which default to
 # maincloud) since this registers throwaway test players and calls reducers
@@ -40,8 +42,11 @@ case "$TARGET" in
   maincloud)
     SERVER_ARGS=()
     ;;
+  http://*|https://*)
+    SERVER_ARGS=(--server "$TARGET")
+    ;;
   *)
-    echo "Usage: $0 [local|maincloud]" >&2
+    echo "Usage: $0 [local|maincloud|http://host:port]" >&2
     exit 1
     ;;
 esac
@@ -122,6 +127,30 @@ else
   bad "spawn tile ($SX, $SY) is water/mountain (biom=$SPAWN_BIOM)"
 fi
 
+# Collision: a water/mountain tile directly next to the spawn (the spawn is the walkable tile
+# nearest the map center, which is water for SEED=42, so one usually exists). Checked before
+# the walkable step below moves the player away from the water's edge.
+BX=""; BY=""
+for d in "1 0" "-1 0" "0 1" "0 -1" "1 1" "1 -1" "-1 1" "-1 -1"; do
+  read -r dx dy <<<"$d"
+  nx=$((SX + dx)); ny=$((SY + dy))
+  b="$(tile_biom "$nx" "$ny")"
+  if [[ -n "$b" ]] && ! is_walkable_biom "$b"; then BX=$nx; BY=$ny; break; fi
+done
+if [[ -n "$BX" ]]; then
+  before="$(sql_row "SELECT pos_x, pos_y FROM player WHERE player_id = $PLAYER_ID")"
+  call update_position "${BX}.0" "${BY}.0"
+  sleep 0.2
+  after="$(sql_row "SELECT pos_x, pos_y FROM player WHERE player_id = $PLAYER_ID")"
+  if [[ "$before" == "$after" ]]; then
+    ok "position unchanged after targeting adjacent water/mountain tile ($BX, $BY)"
+  else
+    bad "expected position unchanged targeting ($BX, $BY), was $before, now $after"
+  fi
+else
+  echo "  SKIP: no water/mountain tile adjacent to the spawn ($SX, $SY) - collision not testable here"
+fi
+
 TX=""; TY=""
 for d in "1 0" "-1 0" "0 1" "0 -1"; do
   read -r dx dy <<<"$d"
@@ -141,21 +170,24 @@ else
   fi
 fi
 
-blocked_tile="$(sql_row "SELECT x, y FROM world_tile WHERE biom_typ = 0 OR biom_typ = 4 LIMIT 1")"
-if [[ -n "$blocked_tile" ]]; then
-  BX="$(echo "$blocked_tile" | jq '.[0]')"
-  BY="$(echo "$blocked_tile" | jq '.[1]')"
+# Teleport: a walkable tile more than one step away is rejected (one tile per call).
+row="$(sql_row "SELECT pos_x, pos_y FROM player WHERE player_id = $PLAYER_ID")"
+CX="$(echo "$row" | jq '.[0] | floor')"
+CY="$(echo "$row" | jq '.[1] | floor')"
+far="$(sql_row "SELECT x, y FROM world_tile WHERE map_id = $MAP_ID AND (biom_typ = 1 OR biom_typ = 2 OR biom_typ = 3) AND (x > $((CX + 5)) OR x < $((CX - 5))) LIMIT 1")"
+if [[ -n "$far" ]]; then
+  FX="$(echo "$far" | jq '.[0]')"; FY="$(echo "$far" | jq '.[1]')"
   before="$(sql_row "SELECT pos_x, pos_y FROM player WHERE player_id = $PLAYER_ID")"
-  call update_position "${BX}.0" "${BY}.0"
+  call update_position "${FX}.0" "${FY}.0"
   sleep 0.2
   after="$(sql_row "SELECT pos_x, pos_y FROM player WHERE player_id = $PLAYER_ID")"
   if [[ "$before" == "$after" ]]; then
-    ok "position unchanged after targeting water/mountain tile ($BX, $BY)"
+    ok "teleport to distant walkable tile ($FX, $FY) rejected"
   else
-    bad "expected position unchanged targeting ($BX, $BY), was $before, now $after"
+    bad "expected teleport to ($FX, $FY) to be rejected, was $before, now $after"
   fi
 else
-  bad "could not find a water/mountain tile to test collision against"
+  bad "could not find a distant walkable tile to test the step-distance check against"
 fi
 
 echo "=== 4. durchbruch: qi maxed, retry until success ==="
@@ -202,7 +234,7 @@ fi
 echo "=== 6. npc_tick (scheduled reducer) actually moves NPCs ==="
 before="$(spacetime sql "${SERVER_ARGS[@]}" "$DB" --format json "SELECT npc_id, pos_x, pos_y FROM npc" 2>/dev/null | jq -c '.[0].rows | sort')"
 if [[ -n "$before" ]] && [[ "$before" != "[]" ]]; then
-  sleep 4 # > NPC_TICK_INTERVALL (3s in Lib.cs)
+  sleep 2 # > NPC_TICK_INTERVALL (1s in Npcs.cs)
   after="$(spacetime sql "${SERVER_ARGS[@]}" "$DB" --format json "SELECT npc_id, pos_x, pos_y FROM npc" 2>/dev/null | jq -c '.[0].rows | sort')"
   if [[ "$before" != "$after" ]]; then
     ok "at least one NPC position changed after waiting past one tick interval"
@@ -211,6 +243,25 @@ if [[ -n "$before" ]] && [[ "$before" != "[]" ]]; then
   fi
 else
   bad "no npc rows found - cannot verify npc_tick (was the world initialized?)"
+fi
+
+echo "=== 6b. player has full HP; offline again since every CLI call disconnects ==="
+# Every `spacetime call` is its own connection, so ClientDisconnected has already fired.
+# NPC combat against an online player: scripts/test_npc_kampf.mjs.
+row="$(sql_row "SELECT hp, hp_maximum, online FROM player WHERE player_id = $PLAYER_ID")"
+if [[ "$(echo "$row" | jq '.[0] == .[1] and .[1] >= 100 and .[2] == false')" == "true" ]]; then
+  ok "hp == hp_maximum (>= 100) and online=false after the CLI disconnected ($row)"
+else
+  bad "expected full HP and online=false, got $row"
+fi
+
+echo "=== 7. both NPC timers are scheduled (npc_tick 1s, oeko_tick 5s) ==="
+npc_timer="$(spacetime sql "${SERVER_ARGS[@]}" "$DB" --format json "SELECT scheduled_at FROM npc_tick_timer" 2>/dev/null | jq -c '.[0].rows')"
+oeko_timer="$(spacetime sql "${SERVER_ARGS[@]}" "$DB" --format json "SELECT scheduled_at FROM oeko_tick_timer" 2>/dev/null | jq -c '.[0].rows')"
+if [[ "$npc_timer" == *"1000000"* ]] && [[ "$oeko_timer" == *"5000000"* ]]; then
+  ok "npc_tick_timer = 1s, oeko_tick_timer = 5s"
+else
+  bad "unexpected timer rows: npc_tick_timer=$npc_timer oeko_tick_timer=$oeko_timer"
 fi
 
 echo

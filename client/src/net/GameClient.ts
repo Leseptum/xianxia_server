@@ -12,7 +12,7 @@ import { WorldSession } from "./WorldSession";
  *
  * Login-/Registrier-Flow 1:1 wie web_client/src/app.ts (doRegister/doLogin/startGame):
  * zweistufige Subscription - player + login_attempt UNGEFILTERT ab Verbindungsaufbau (der
- * Namens-Duplikatscheck muss alle Karten sehen), npc + world_meta/world_tile GEFILTERT auf die
+ * Namens-Duplikatscheck muss alle Karten sehen), npc, sippe/siedlung/gebaeude + world_meta/world_tile GEFILTERT auf die
  * Karte des eingeloggten Spielers, sobald die bekannt ist (enterWorld).
  */
 export class GameClient {
@@ -85,13 +85,13 @@ export class GameClient {
   }
 
   /**
-   * Abonniert npc + world_meta/world_tile gefiltert auf die Karte des Spielers und baut daraus
+   * Abonniert npc, sippe/siedlung/gebaeude und world_meta/world_tile gefiltert auf die Karte des Spielers und baut daraus
    * die WorldSession. Lädt einmalig alle 65536 Kacheln der Karte (dauert spürbar, siehe
    * world.ts) - danach kommen nur noch Diffs.
    */
   async enterWorld(playerRow: PlayerRow): Promise<WorldSession> {
     const conn = this.conn();
-    await subscribeNpcs(conn, playerRow.mapId);
+    await subscribeMap(conn, playerRow.mapId, playerRow.playerId);
     const worldGrid = await loadWorld(conn, playerRow.mapId);
     // Frischeste Zeile nehmen - zwischen Login und hier können Updates angekommen sein.
     const fresh = conn.db.player.PlayerId.find(playerRow.playerId) ?? playerRow;
@@ -129,19 +129,38 @@ export class GameClient {
     conn.db.npc.onUpdate((_ctx, _old, row) => this.session?.applyNpc(row));
     conn.db.npc.onDelete((_ctx, row) => this.session?.removeNpc(row.npcId));
 
+    conn.db.gebaeude.onInsert((_ctx, row) => this.session?.applyGebaeude(row));
+    conn.db.gebaeude.onUpdate((_ctx, _old, row) => this.session?.applyGebaeude(row));
+    conn.db.gebaeude.onDelete((_ctx, row) => this.session?.removeGebaeude(row));
+    conn.db.siedlung.onInsert((_ctx, row) => this.session?.applySiedlung(row));
+    conn.db.siedlung.onUpdate((_ctx, _old, row) => this.session?.applySiedlung(row));
+    conn.db.siedlung.onDelete((_ctx, row) => this.session?.removeSiedlung(row.siedlungId));
+    conn.db.sippe.onInsert((_ctx, row) => this.session?.applySippe(row));
+    conn.db.sippe.onUpdate((_ctx, _old, row) => this.session?.applySippe(row));
+    conn.db.sippe.onDelete((_ctx, row) => this.session?.removeSippe(row.sippeId));
+    conn.db.ruf.onInsert((_ctx, row) => this.session?.applyRuf(row));
+    conn.db.ruf.onUpdate((_ctx, _old, row) => this.session?.applyRuf(row));
+
     // Nur Updates: die initialen 65536 Kacheln kommen als Inserts und werden von loadWorld
     // gesammelt eingelesen; danach ändern sich Kacheln nur noch über den Karteneditor.
     conn.db.worldTile.onUpdate((_ctx, _old, row) => this.session?.applyTile(row));
   }
 }
 
-function subscribeNpcs(conn: DbConnection, mapId: number): Promise<void> {
+/** NPCs und Sippen/Siedlungen/Gebäude der eigenen Karte + der eigene Ruf (serverseitig gefiltert). */
+function subscribeMap(conn: DbConnection, mapId: number, playerId: bigint): Promise<void> {
   return new Promise((resolve, reject) => {
     conn
       .subscriptionBuilder()
       .onApplied(() => resolve())
-      .onError((ctx) => reject(ctx.event ?? new Error("Subscription auf npc fehlgeschlagen")))
-      .subscribe([tables.npc.where((row) => row.mapId.eq(mapId))]);
+      .onError((ctx) => reject(ctx.event ?? new Error("Subscription auf npc/Siedlungen fehlgeschlagen")))
+      .subscribe([
+        tables.npc.where((row) => row.mapId.eq(mapId)),
+        tables.sippe.where((row) => row.mapId.eq(mapId)),
+        tables.siedlung.where((row) => row.mapId.eq(mapId)),
+        tables.gebaeude.where((row) => row.mapId.eq(mapId)),
+        tables.ruf.where((row) => row.playerId.eq(playerId)),
+      ]);
   });
 }
 
