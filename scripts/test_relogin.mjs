@@ -41,6 +41,7 @@ function sha256Hex(text) {
 
 const PlayerRow = t.row({
   playerId: t.u64().primaryKey().name("player_id"),
+  mapId: t.u32().name("map_id"),
   name: t.string(),
   qi: t.u64(),
   qiMaximum: t.u64().name("qi_maximum"),
@@ -53,9 +54,24 @@ const LoginAttemptRow = t.row({
   success: t.bool(),
 });
 
+// Must match WorldTile's field order in Lib.cs exactly (rows decode positionally).
+const WorldTileRow = t.row({
+  tileId: t.u64().primaryKey().name("tile_id"),
+  mapId: t.u32().name("map_id"),
+  x: t.i16(),
+  y: t.i16(),
+  biomTyp: t.u8().name("biom_typ"),
+  noiseWert: t.f32().name("noise_wert"),
+  kraeuterMenge: t.u8().name("kraeuter_menge"),
+  spiritStones: t.u8().name("spirit_stones"),
+  holz: t.u8(),
+  erz: t.u8(),
+});
+
 const tablesSchema = schema({
   player: table({ name: "player" }, PlayerRow),
   loginAttempt: table({ name: "login_attempt" }, LoginAttemptRow),
+  worldTile: table({ name: "world_tile" }, WorldTileRow),
 });
 const reducersSchema = reducersHelper(
   reducerSchema("register", { name: t.string(), passwordHash: t.string() }),
@@ -118,6 +134,30 @@ async function openConnection() {
   return conn;
 }
 
+// Mirrors IstBegehbar in Lib.cs: missing tile = walkable, Wasser(0)/Berg(4) = blocked.
+const WASSER = 0;
+const BERG = 4;
+function isWalkable(conn, x, y) {
+  for (const tile of conn.db.worldTile.iter()) {
+    if (tile.x === x && tile.y === y) return tile.biomTyp !== WASSER && tile.biomTyp !== BERG;
+  }
+  return true;
+}
+
+// Subscribes just the 3x3 block of world_tile around (x, y) on mapId - enough to
+// check spawn + neighbors without pulling all 65536 tiles of the map.
+async function subscribeTilesAround(conn, mapId, x, y) {
+  await new Promise((resolve, reject) => {
+    conn
+      .subscriptionBuilder()
+      .onApplied(() => resolve())
+      .onError((ctx) => reject(new Error(`subscription error: ${JSON.stringify(ctx.event)}`)))
+      .subscribe([
+        `SELECT * FROM world_tile WHERE map_id = ${mapId} AND x >= ${x - 1} AND x <= ${x + 1} AND y >= ${y - 1} AND y <= ${y + 1}`,
+      ]);
+  });
+}
+
 function findPlayer(conn, name) {
   for (const row of conn.db.player.iter()) if (row.name === name) return row;
   return undefined;
@@ -166,11 +206,25 @@ await new Promise((r) => setTimeout(r, 200));
 let rowB2 = findPlayer(connB, name);
 assertEqual(rowB2.qi, 20n, "qi_sammeln on connection B (post-relogin) actually increments qi");
 
-await connB.reducers.updatePosition({ x: 129, y: 128 });
-await new Promise((r) => setTimeout(r, 200));
-rowB2 = findPlayer(connB, name);
-if (rowB2.posX === 129 && rowB2.posY === 128) ok(`update_position on connection B moved the player to (129, 128)`);
-else bad(`update_position on connection B: expected (129, 128), got (${rowB2.posX}, ${rowB2.posY})`);
+const spawnX = Math.floor(rowB2.posX);
+const spawnY = Math.floor(rowB2.posY);
+await subscribeTilesAround(connB, rowB2.mapId, spawnX, spawnY);
+if (isWalkable(connB, spawnX, spawnY)) ok(`spawn tile (${spawnX}, ${spawnY}) is walkable`);
+else bad(`spawn tile (${spawnX}, ${spawnY}) is water/mountain`);
+
+const target = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+  .map(([dx, dy]) => [spawnX + dx, spawnY + dy])
+  .find(([x, y]) => isWalkable(connB, x, y));
+if (!target) {
+  bad(`no walkable neighbor of spawn (${spawnX}, ${spawnY}) to test movement against`);
+} else {
+  const [tx, ty] = target;
+  await connB.reducers.updatePosition({ x: tx, y: ty });
+  await new Promise((r) => setTimeout(r, 200));
+  rowB2 = findPlayer(connB, name);
+  if (rowB2.posX === tx && rowB2.posY === ty) ok(`update_position on connection B moved the player to (${tx}, ${ty})`);
+  else bad(`update_position on connection B: expected (${tx}, ${ty}), got (${rowB2.posX}, ${rowB2.posY})`);
+}
 
 console.log("\n=== 4. durchbruch on connection B (drain qi to max, retry until success) ===");
 const stufeBefore = rowB2.stufe;

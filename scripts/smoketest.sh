@@ -103,15 +103,42 @@ else
   bad "expected qi clamped at $QI_MAXIMUM, got $QI_AFTER"
 fi
 
-echo "=== 3. update_position: walkable succeeds, water/mountain blocked ==="
-row="$(sql_row "SELECT pos_x, pos_y FROM player WHERE player_id = $PLAYER_ID")"
-call update_position "129.0" "128.0"
-sleep 0.2
-row="$(sql_row "SELECT pos_x, pos_y FROM player WHERE player_id = $PLAYER_ID")"
-if [[ "$(echo "$row" | jq '.[0] == 129 and .[1] == 128')" == "true" ]]; then
-  ok "position updated to walkable tile (129, 128)"
+echo "=== 3. spawn is walkable, update_position: walkable succeeds, water/mountain blocked ==="
+row="$(sql_row "SELECT pos_x, pos_y, map_id FROM player WHERE player_id = $PLAYER_ID")"
+SX="$(echo "$row" | jq '.[0] | floor')"
+SY="$(echo "$row" | jq '.[1] | floor')"
+MAP_ID="$(echo "$row" | jq '.[2]')"
+
+# Biom of tile (x, y) on the player's map, empty if the tile doesn't exist.
+tile_biom() {
+  sql_row "SELECT biom_typ FROM world_tile WHERE map_id = $MAP_ID AND x = $1 AND y = $2" | jq '.[0] // empty'
+}
+is_walkable_biom() { [[ -z "$1" || ( "$1" != "0" && "$1" != "4" ) ]]; }
+
+SPAWN_BIOM="$(tile_biom "$SX" "$SY")"
+if is_walkable_biom "$SPAWN_BIOM"; then
+  ok "spawn tile ($SX, $SY) is walkable (biom=${SPAWN_BIOM:-<none>})"
 else
-  bad "expected position (129, 128), got $row"
+  bad "spawn tile ($SX, $SY) is water/mountain (biom=$SPAWN_BIOM)"
+fi
+
+TX=""; TY=""
+for d in "1 0" "-1 0" "0 1" "0 -1"; do
+  read -r dx dy <<<"$d"
+  nx=$((SX + dx)); ny=$((SY + dy))
+  if is_walkable_biom "$(tile_biom "$nx" "$ny")"; then TX=$nx; TY=$ny; break; fi
+done
+if [[ -z "$TX" ]]; then
+  bad "no walkable neighbor of spawn ($SX, $SY) to test movement against"
+else
+  call update_position "${TX}.0" "${TY}.0"
+  sleep 0.2
+  row="$(sql_row "SELECT pos_x, pos_y FROM player WHERE player_id = $PLAYER_ID")"
+  if [[ "$(echo "$row" | jq ".[0] == $TX and .[1] == $TY")" == "true" ]]; then
+    ok "position updated to walkable tile ($TX, $TY)"
+  else
+    bad "expected position ($TX, $TY), got $row"
+  fi
 fi
 
 blocked_tile="$(sql_row "SELECT x, y FROM world_tile WHERE biom_typ = 0 OR biom_typ = 4 LIMIT 1")"

@@ -335,6 +335,29 @@ public static partial class Module
         return tile == null || (tile.Value.BiomTyp != (byte)Biom.Wasser && tile.Value.BiomTyp != (byte)Biom.Berg);
     }
 
+    // Spawnpunkt für neue Spieler: das nächste begehbare Feld zur Kartenmitte, gesucht in
+    // wachsenden Chebyshev-Ringen (Radius 0, 1, 2, ...) - deterministisch, damit alle Spieler
+    // einer Karte am selben Punkt starten. Die Kartenmitte (128,128) ist bei SEED=42 Wasser,
+    // ein fester Spawn dort ließ neue Spieler in einem unbegehbaren Feld festsitzen.
+    // Findet sich gar nichts Begehbares (nur Wasser/Berg), bleibt es bei der Mitte.
+    private static (int X, int Y) SpawnPunkt(ReducerContext ctx, uint mapId)
+    {
+        int mx = WELT_BREITE / 2, my = WELT_HOEHE / 2;
+        int maxRadius = Math.Max(WELT_BREITE, WELT_HOEHE);
+        for (int r = 0; r < maxRadius; r++)
+        {
+            for (int dy = -r; dy <= r; dy++)
+            for (int dx = -r; dx <= r; dx++)
+            {
+                if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r) continue; // nur der Ringrand
+                int x = mx + dx, y = my + dy;
+                if (x < 0 || x >= WELT_BREITE || y < 0 || y >= WELT_HOEHE) continue;
+                if (IstBegehbar(ctx, mapId, x, y)) return (x, y);
+            }
+        }
+        return (mx, my);
+    }
+
     // Ob ctx.Sender aktuell für Editor-Reducer (EditTile, KarteErstellen, Npc-/Spieler-CRUD)
     // freigeschaltet ist - separater Autorisierungskanal von SenderPlayerId, siehe EditorLogin.
     private static bool EditorAuthorized(ReducerContext ctx)
@@ -367,6 +390,7 @@ public static partial class Module
             return;
         }
 
+        var (spawnX, spawnY) = SpawnPunkt(ctx, standard.Value.MapId);
         ctx.Db.Player.Insert(new Player
         {
             PlayerId  = playerId,
@@ -375,8 +399,8 @@ public static partial class Module
             Qi        = 0,
             QiMaximum = 100,
             Stufe     = 0,
-            PosX      = 128f,
-            PosY      = 128f
+            PosX      = spawnX,
+            PosY      = spawnY
         });
         ctx.Db.Credential.Insert(new Credential { PlayerId = playerId, PasswordHash = passwordHash });
         ctx.Db.PlayerSession.Insert(new PlayerSession { Identity = ctx.Sender, PlayerId = playerId });
