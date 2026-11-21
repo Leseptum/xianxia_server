@@ -37,6 +37,15 @@ public static partial class Module
     private const int    ALARM_RADIUS           = 8;    // so weit reagieren Gruppenmitglieder auf einen Angreifer
     private const long   ALARM_S                = 15;   // so lange bleibt ein Angreifer "Feind" der Gruppe
     private const ushort SPIELER_HP_REGEN       = 2;    // pro OekoTick (5 s)
+    // Stoffwechsel nach Körpermasse M (kg, fiktiv pro Art) - siehe MitStoffwechsel:
+    //   Hungrig nach   HUNGER_BASIS_S * M^0.25  (Kleiber: Umsatz ~ M^0.75, pro kg ~ M^-0.25)
+    //   Verhungert nach FASTEN_BASIS_S * M^0.44 (Fastenausdauer, Lindstedt & Boyce 1985)
+    private const double HUNGER_BASIS_S         = 40;
+    private const double FASTEN_BASIS_S         = 240;
+    // Räuber-Beute-Gleichgewicht (Lotka-Volterra mit Tragfähigkeit): Jäger halten sich nur, wenn
+    // genug Beute da ist - Fleischfresser pflanzen sich nur fort, solange pro Jäger mindestens
+    // so viele Beutetiere auf der Karte leben (alle Fleischfresser mit gemeinsamer Beute zählen).
+    private const int    BEUTE_PRO_JAEGER       = 4;  // 6 war bei 700 Hasen zu streng: Wölfe kamen nie zur Fortpflanzung
     private const int    STREIFZUG_MIN          = 12;   // hungrige NPCs ohne Futter in Sicht ziehen so weit los ...
     private const int    STREIFZUG_MAX          = 24;   // ... höchstens so weit
 
@@ -109,12 +118,14 @@ public static partial class Module
         public bool       FliehtVorSpielern;
         public bool       NaehertSichSpielern; // nur Annäherung, kein Kampf
         public Ernaehrung Ernaehrung;
-        public byte       SprintSchritte;      // Felder pro Tick beim Jagen/Fliehen (1 = kein Sprint)
+        public byte       SprintSchritte;      // Felder pro Tick beim Jagen/Fliehen (1 = kein Sprint); Jäger 3 > Beute 2, sonst holen sie nur in der Erschöpfungsphase der Beute auf. Max 3 (SNAP_DISTANCE im Client)
         public int        SprintDauerS;        // so lange hält der Sprint ...
         public int        ErholungS;           // ... danach so lange erschöpft (nur 1 Feld/Tick)
         public ushort     Schaden;             // pro Angriff auf andere NPCs
-        public int        HungrigNachS;        // ab dann wird aktiv Futter gesucht
-        public int        VerhungertNachS;     // ab dann stirbt der NPC (0 = nie)
+        public float      Masse;               // kg (fiktiv) - daraus HungrigNachS/VerhungertNachS (MitStoffwechsel)
+        public float      SpawnGewicht;        // relative Häufigkeit innerhalb der Kategorie beim Spawn
+        public int        HungrigNachS;        // ab dann wird aktiv Futter gesucht (berechnet)
+        public int        VerhungertNachS;     // ab dann stirbt der NPC (berechnet, 0 = nie)
         public int        LebensdauerS;        // ab dann droht Alterstod (0 = unsterblich)
         public int        ReproCooldownS;
         public byte       Wurfgroesse;         // 0 = pflanzt sich nicht fort
@@ -131,30 +142,30 @@ public static partial class Module
     }
 
     // Indiziert direkt per (byte)NpcArt (0-8).
-    private static readonly NpcVerhalten[] NPC_VERHALTEN =
+    private static readonly NpcVerhalten[] NPC_VERHALTEN = MitStoffwechsel(new NpcVerhalten[]
     {
         // Hase (0): schreckhafte Beute, vermehrt sich schnell.
         new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.07f, Wahrnehmungsradius = 5,
             BeuteMaske = 0, BedrohungMaske = Maske(NpcArt.Wolf, NpcArt.Tiger, NpcArt.Fuchsgeist),
             FliehtVorSpielern = true, Ernaehrung = Ernaehrung.Pflanzen,
             SprintSchritte = 2, SprintDauerS = 4, ErholungS = 8, Schaden = 0,
-            HungrigNachS = 40, VerhungertNachS = 240, LebensdauerS = 900,
-            ReproCooldownS = 60, Wurfgroesse = 2, MaxProKarte = 300,
+            Masse = 2f, SpawnGewicht = 6f, LebensdauerS = 900,
+            ReproCooldownS = 60, Wurfgroesse = 2, MaxProKarte = 700,
             GruppeMin = 3, GruppeMax = 5 },
         // Wolf (1): jagt Hasen, flieht vor Tiger und Berggeist.
         new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.05f, Wahrnehmungsradius = 6,
             BeuteMaske = Maske(NpcArt.Hase), BedrohungMaske = Maske(NpcArt.Tiger, NpcArt.Berggeist),
             Ernaehrung = Ernaehrung.Fleisch,
-            SprintSchritte = 2, SprintDauerS = 8, ErholungS = 10, Schaden = 20,
-            HungrigNachS = 60, VerhungertNachS = 900, LebensdauerS = 1500,
-            ReproCooldownS = 180, Wurfgroesse = 1, MaxProKarte = 80,
+            SprintSchritte = 3, SprintDauerS = 8, ErholungS = 10, Schaden = 20,
+            Masse = 40f, SpawnGewicht = 2f, LebensdauerS = 1500,
+            ReproCooldownS = 120, Wurfgroesse = 1, MaxProKarte = 80,
             GruppeMin = 3, GruppeMax = 4 },
         // Tiger (2): Spitzenprädator, fürchtet nichts.
         new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.04f, Wahrnehmungsradius = 7,
             BeuteMaske = Maske(NpcArt.Hase, NpcArt.Wolf), BedrohungMaske = 0,
             Ernaehrung = Ernaehrung.Fleisch,
-            SprintSchritte = 2, SprintDauerS = 6, ErholungS = 12, Schaden = 30,
-            HungrigNachS = 90, VerhungertNachS = 1200, LebensdauerS = 2400,
+            SprintSchritte = 3, SprintDauerS = 6, ErholungS = 12, Schaden = 30,
+            Masse = 200f, SpawnGewicht = 1f, LebensdauerS = 2400,
             ReproCooldownS = 400, Wurfgroesse = 1, MaxProKarte = 25,
             GreiftSpielerAn = true },
         // Wanderer (3): Allesfresser, flieht vor Raubtieren und Räubern.
@@ -162,7 +173,7 @@ public static partial class Module
             BeuteMaske = Maske(NpcArt.Hase), BedrohungMaske = Maske(NpcArt.Wolf, NpcArt.Tiger, NpcArt.Raeuber),
             Ernaehrung = Ernaehrung.Alles,
             SprintSchritte = 2, SprintDauerS = 3, ErholungS = 10, Schaden = 8,
-            HungrigNachS = 60, VerhungertNachS = 500, LebensdauerS = 3600,
+            Masse = 60f, SpawnGewicht = 5f, LebensdauerS = 3600,
             ReproCooldownS = 300, Wurfgroesse = 1, MaxProKarte = 200,
             GruppeMin = 3, GruppeMax = 6 },
         // Einsiedler (4): bleibt an Ort, sammelt Kräuter, meidet Räuber und Besucher.
@@ -170,14 +181,14 @@ public static partial class Module
             BeuteMaske = 0, BedrohungMaske = Maske(NpcArt.Raeuber),
             FliehtVorSpielern = true, Ernaehrung = Ernaehrung.Pflanzen,
             SprintSchritte = 1, Schaden = 0,
-            HungrigNachS = 90, VerhungertNachS = 600, LebensdauerS = 4000,
+            Masse = 60f, SpawnGewicht = 1f, LebensdauerS = 4000,
             ReproCooldownS = 600, Wurfgroesse = 1, MaxProKarte = 30 },
         // Raeuber (5): überfällt Menschen und jagt Hasen, pirscht sich an Spieler heran.
         new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.07f, Wahrnehmungsradius = 6,
             BeuteMaske = Maske(NpcArt.Wanderer, NpcArt.Einsiedler, NpcArt.Hase), BedrohungMaske = Maske(NpcArt.Tiger),
             NaehertSichSpielern = true, Ernaehrung = Ernaehrung.Alles,
             SprintSchritte = 2, SprintDauerS = 5, ErholungS = 10, Schaden = 15,
-            HungrigNachS = 60, VerhungertNachS = 900, LebensdauerS = 3000,
+            Masse = 70f, SpawnGewicht = 2f, LebensdauerS = 3000,
             ReproCooldownS = 400, Wurfgroesse = 1, MaxProKarte = 40,
             GruppeMin = 2, GruppeMax = 3,
             GreiftSpielerAn = true },
@@ -185,24 +196,38 @@ public static partial class Module
         new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.06f, Wahrnehmungsradius = 5,
             BeuteMaske = Maske(NpcArt.Hase), BedrohungMaske = Maske(NpcArt.Berggeist),
             Ernaehrung = Ernaehrung.Fleisch,
-            SprintSchritte = 2, SprintDauerS = 8, ErholungS = 8, Schaden = 20,
-            HungrigNachS = 80, VerhungertNachS = 1200, LebensdauerS = 6000,
+            SprintSchritte = 3, SprintDauerS = 8, ErholungS = 8, Schaden = 20,
+            Masse = 30f, SpawnGewicht = 1.5f, LebensdauerS = 6000,
             ReproCooldownS = 500, Wurfgroesse = 1, MaxProKarte = 40 },
         // KranichFee (7): scheu, flieht vor fast allem und vor Spielern.
         new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.03f, Wahrnehmungsradius = 6,
             BeuteMaske = 0, BedrohungMaske = Maske(NpcArt.Wolf, NpcArt.Tiger, NpcArt.Raeuber, NpcArt.Fuchsgeist),
             FliehtVorSpielern = true, Ernaehrung = Ernaehrung.Pflanzen,
             SprintSchritte = 2, SprintDauerS = 6, ErholungS = 10, Schaden = 0,
-            HungrigNachS = 80, VerhungertNachS = 600, LebensdauerS = 6000,
+            Masse = 10f, SpawnGewicht = 2f, LebensdauerS = 6000,
             ReproCooldownS = 500, Wurfgroesse = 1, MaxProKarte = 40,
             GruppeMin = 2, GruppeMax = 3 },
         // Berggeist (8): stoischer Wächter, braucht keine Nahrung, unsterblich, sehr selten Nachwuchs.
         new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.02f, Wahrnehmungsradius = 4,
             BeuteMaske = 0, BedrohungMaske = 0, Ernaehrung = Ernaehrung.Keine,
             SprintSchritte = 1, Schaden = 0,
-            HungrigNachS = 0, VerhungertNachS = 0, LebensdauerS = 0,
+            Masse = 500f, SpawnGewicht = 1f, LebensdauerS = 0,
             ReproCooldownS = 1800, Wurfgroesse = 1, MaxProKarte = 15 },
-    };
+    });
+
+    // Hunger- und Fastenzeiten aus der Körpermasse statt handgesetzter Sekunden - so bleiben die
+    // Arten untereinander stimmig: große Tiere fressen seltener und halten länger durch.
+    private static NpcVerhalten[] MitStoffwechsel(NpcVerhalten[] profile)
+    {
+        for (int i = 0; i < profile.Length; i++)
+        {
+            if (profile[i].Ernaehrung == Ernaehrung.Keine) continue;
+            double m = Math.Max(profile[i].Masse, 0.1);
+            profile[i].HungrigNachS    = (int)Math.Round(HUNGER_BASIS_S * Math.Pow(m, 0.25));
+            profile[i].VerhungertNachS = (int)Math.Round(FASTEN_BASIS_S * Math.Pow(m, 0.44));
+        }
+        return profile;
+    }
 
     // ---------------------------------------------------------------- Tabellen
 
@@ -641,15 +666,25 @@ public static partial class Module
         return NpcKategorie.Fabelwesen;
     }
 
+    // Eine der 3 Arten der Kategorie, gewichtet nach SpawnGewicht (z. B. viel mehr Hasen als
+    // Wölfe - gleichverteilt starteten Raubtiere weit über ihrer Nahrungsgrundlage).
     private static byte ArtWuerfeln(ReducerContext ctx, NpcKategorie kategorie)
     {
-        int index = ctx.Rng.Next(0, 3);
-        return kategorie switch
+        byte erste = kategorie switch
         {
-            NpcKategorie.Tiere    => (byte)((byte)NpcArt.Hase + index),
-            NpcKategorie.Menschen => (byte)((byte)NpcArt.Wanderer + index),
-            _                     => (byte)((byte)NpcArt.Fuchsgeist + index),
+            NpcKategorie.Tiere    => (byte)NpcArt.Hase,
+            NpcKategorie.Menschen => (byte)NpcArt.Wanderer,
+            _                     => (byte)NpcArt.Fuchsgeist,
         };
+        float summe = 0;
+        for (int a = erste; a < erste + 3; a++) summe += NPC_VERHALTEN[a].SpawnGewicht;
+        float r = (float)ctx.Rng.NextDouble() * summe;
+        for (int a = erste; a < erste + 3; a++)
+        {
+            r -= NPC_VERHALTEN[a].SpawnGewicht;
+            if (r < 0) return (byte)a;
+        }
+        return (byte)(erste + 2);
     }
 
     private static byte KategorieFuerArt(byte art) =>
@@ -1199,6 +1234,7 @@ public static partial class Module
             var p = NPC_VERHALTEN[npc.Art];
             if (!Fortpflanzungsbereit(p, k.Zustand[i], jetzt)) continue;
             if (k.ArtAnzahl[npc.Art] >= p.MaxProKarte || k.Lebend >= NPC_MAX_PRO_KARTE) continue;
+            if (!NahrungsgrundlageReicht(k, p)) continue;
 
             int partner = -1;
             foreach (int j in k.Raster.Umgebung(npc.PosX, npc.PosY, PARTNER_RADIUS))
@@ -1262,6 +1298,21 @@ public static partial class Module
             neu.Hp = (ushort)Math.Min(sp.Hp + SPIELER_HP_REGEN, sp.HpMaximum);
             ctx.Db.Player.PlayerId.Update(neu);
         }
+    }
+
+    // Fleischfresser: genug Beute pro Jäger? Gezählt werden alle Fleischfresser, die sich mit
+    // dieser Art mindestens eine Beuteart teilen (Wolf, Tiger und Fuchsgeist konkurrieren um Hasen).
+    private static bool NahrungsgrundlageReicht(KartenZustand k, in NpcVerhalten p)
+    {
+        if (p.Ernaehrung != Ernaehrung.Fleisch || p.BeuteMaske == 0) return true;
+        int beute = 0, jaeger = 0;
+        for (int a = 0; a < NPC_ARTEN; a++)
+        {
+            if ((p.BeuteMaske & (1 << a)) != 0) beute += k.ArtAnzahl[a];
+            var pa = NPC_VERHALTEN[a];
+            if (pa.Ernaehrung == Ernaehrung.Fleisch && (pa.BeuteMaske & p.BeuteMaske) != 0) jaeger += k.ArtAnzahl[a];
+        }
+        return beute >= BEUTE_PRO_JAEGER * jaeger;
     }
 
     private static bool Fortpflanzungsbereit(in NpcVerhalten p, in NpcZustand z, long jetzt) =>
