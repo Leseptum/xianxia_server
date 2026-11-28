@@ -1,9 +1,28 @@
 import { tables, type DbConnection } from "./module_bindings";
-import type { Npc as NpcRow, Player as PlayerRow } from "./module_bindings/types";
+import type {
+  Npc as NpcRow,
+  NpcEinblick as EinblickRow,
+  NpcProfil as ProfilRow,
+  OekoVerlauf as VerlaufRow,
+  Player as PlayerRow,
+} from "./module_bindings/types";
 import { connect } from "./connection";
 import { sha256Hex } from "./sha256";
 import { loadWorld, biomColorCss, BIOM, type WorldGrid, type Tile } from "./world";
 import { NPC_ART_NAMES, NPC_KATEGORIE_NAMEN, NPC_KATEGORIE_FARBEN, NPC_KATEGORIE_ARTEN } from "./npc";
+import {
+  AKTION_NAMEN,
+  AUFGABE_NAMEN,
+  AUSDAUER_NAMEN,
+  ERNAEHRUNG_NAMEN,
+  artenAusMaske,
+  escapeHtml,
+  formatDauer,
+  naechsterPunkt,
+  name,
+  sparklinePunkte,
+  verlaufSummieren,
+} from "./editorInfo";
 
 const BIOM_NAMES: Record<number, string> = {
   [BIOM.WASSER]: "Wasser",
@@ -14,24 +33,38 @@ const BIOM_NAMES: Record<number, string> = {
   [BIOM.SCHNEE]: "Schnee",
 };
 
+// GebaeudeTyp (Sippen.cs): Hütte, Lager, Feld.
+const GEBAEUDE_FARBEN = ["#7a4a24", "#9a8a6a", "#d8c24a"];
+
+type Tool = "info" | "terrain" | "npc" | "player";
+const TOOLS: Tool[] = ["info", "terrain", "npc", "player"];
+
 let connection: DbConnection | null = null;
 
-let scale = 4; // pixel/Kachel, per Zoom verstellbar (siehe bindZoomControls/wheel-Handler)
+let scale = 4; // pixel/Kachel, per Zoom verstellbar (siehe setScale)
 const brush: Tile = { biom: BIOM.EBENE, kraeuter: 0, spiritStones: 0, holz: 0, erz: 0 };
 let npcBrush = { kategorie: 0, art: 0 };
 
 let currentMapId: number | null = null;
-let currentTool: "terrain" | "npc" | "player" = "terrain";
+let currentTool: Tool = "info";
 let selectedNpcId: bigint | null = null;
 let selectedPlayerId: bigint | null = null;
 let draggingNpcId: bigint | null = null;
 let draggingPlayerId: bigint | null = null;
+let hoverNpcId: bigint | null = null;
+let hoverPlayerId: bigint | null = null;
+let followSelection = false;
 
 let worldGrid: WorldGrid | null = null;
 let canvas: HTMLCanvasElement | null = null;
+let canvasWrap: HTMLElement | null = null;
 let ctx: CanvasRenderingContext2D | null = null;
 let painting = false;
 let lastPaintedTile: { x: number; y: number } | null = null;
+let lastMouse: { clientX: number; clientY: number } | null = null;
+let panning: { startX: number; startY: number; scrollLeft: number; scrollTop: number } | null = null;
+let renderPending = false;
+let mapSubscription: { unsubscribe(): void } | null = null;
 
 function setStatus(message: string): void {
   document.getElementById("editor-status")!.textContent = message;
@@ -59,7 +92,11 @@ function clearError(): void {
   document.getElementById("error-banner")!.classList.add("hidden");
 }
 
-// ---- Terrain-Pinsel (unverändert vom ursprünglichen Editor) ----
+function reportError(exc: unknown): void {
+  showError(exc instanceof Error ? exc.message : String(exc));
+}
+
+// ---- Terrain-Pinsel ----
 
 function buildPalette(): void {
   const palette = document.getElementById("biom-palette")!;
@@ -128,18 +165,16 @@ function bindToolTabs(): void {
   const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".tool-tab"));
   for (const tab of tabs) {
     tab.addEventListener("click", () => {
-      currentTool = tab.dataset.tool as "terrain" | "npc" | "player";
+      currentTool = tab.dataset.tool as Tool;
       for (const t of tabs) t.classList.toggle("selected", t === tab);
-      for (const panelTool of ["terrain", "npc", "player"]) {
+      for (const panelTool of TOOLS) {
         document.getElementById(`${panelTool}-panel`)!.classList.toggle("hidden", panelTool !== currentTool);
       }
-      selectedNpcId = null;
+      // Die Auswahl bleibt über Tabs hinweg erhalten (im NPC-Tab auswählen, im Info-Tab ansehen).
       draggingNpcId = null;
-      selectedPlayerId = null;
       draggingPlayerId = null;
-      updateNpcPanel(null);
-      updatePlayerPanel(null);
-      render();
+      refreshInfoPanel();
+      scheduleRender();
     });
   }
 }
@@ -168,31 +203,41 @@ function subscribeMapList(): Promise<void> {
         resolve();
       })
       .onError((ctx) => reject(ctx.event ?? new Error("Subscription auf world_meta fehlgeschlagen")))
-      .subscribe([tables.worldMeta]);
+      .subscribe([tables.worldMeta, tables.npcProfil, tables.npcEinblick]);
   });
 }
 
 function subscribeEntities(mapId: number): Promise<void> {
+  if (mapSubscription) {
+    try {
+      mapSubscription.unsubscribe();
+    } catch {
+      // schon beendet (z. B. nach einem Fehler) - nichts zu tun
+    }
+    mapSubscription = null;
+  }
   return new Promise((resolve, reject) => {
-    connection!
+    mapSubscription = connection!
       .subscriptionBuilder()
       .onApplied(() => resolve())
-      .onError((ctx) => reject(ctx.event ?? new Error("Subscription auf npc/player fehlgeschlagen")))
+      .onError((ctx) => reject(ctx.event ?? new Error("Subscription auf die Karte fehlgeschlagen")))
       .subscribe([
         tables.npc.where((row) => row.mapId.eq(mapId)),
         tables.player.where((row) => row.mapId.eq(mapId)),
+        tables.sippe.where((row) => row.mapId.eq(mapId)),
+        tables.siedlung.where((row) => row.mapId.eq(mapId)),
+        tables.gebaeude.where((row) => row.mapId.eq(mapId)),
+        tables.oekoVerlauf.where((row) => row.mapId.eq(mapId)),
       ]);
   });
 }
 
 async function selectMap(mapId: number): Promise<void> {
   currentMapId = mapId;
-  selectedNpcId = null;
+  selectNpc(null);
+  selectPlayer(null);
   draggingNpcId = null;
-  selectedPlayerId = null;
   draggingPlayerId = null;
-  updateNpcPanel(null);
-  updatePlayerPanel(null);
 
   setStatus("Lade Karte...");
   try {
@@ -207,6 +252,8 @@ async function selectMap(mapId: number): Promise<void> {
   canvas!.height = worldGrid.hoehe * scale;
   setStatus(`Karte geladen (${worldGrid.breite}x${worldGrid.hoehe}).`);
   refreshMapList();
+  renderProfiles();
+  refreshInfoPanel();
   render();
 }
 
@@ -223,7 +270,7 @@ function bindMapControls(): void {
       setStatus(`Karte #${currentMapId} ist jetzt Standard für neue Registrierungen.`);
       clearError();
     } catch (exc) {
-      showError(exc instanceof Error ? exc.message : String(exc));
+      reportError(exc);
     }
   });
 
@@ -248,93 +295,225 @@ function bindMapControls(): void {
       if (created) await selectMap(created.mapId);
       clearError();
     } catch (exc) {
-      showError(exc instanceof Error ? exc.message : String(exc));
+      reportError(exc);
     } finally {
       button.disabled = false;
     }
   });
 }
 
-// ---- Zoom ----
+// ---- Kamera (Zoom, Verschieben, Folgen) ----
 
 function clampScale(s: number): number {
   return Math.min(Math.max(s, 1), 16);
 }
 
-function setScale(newScale: number): void {
-  scale = clampScale(newScale);
-  if (!worldGrid || !canvas) return;
+/** Zoomt so, dass der Kartenpunkt unter `anker` (Bildschirmkoordinaten) stehen bleibt. */
+function setScale(newScale: number, anker?: { clientX: number; clientY: number }): void {
+  const neu = clampScale(newScale);
+  if (neu === scale || !worldGrid || !canvas || !canvasWrap) {
+    scale = neu;
+    return;
+  }
+  const rect = canvasWrap.getBoundingClientRect();
+  const ax = anker ? anker.clientX - rect.left : canvasWrap.clientWidth / 2;
+  const ay = anker ? anker.clientY - rect.top : canvasWrap.clientHeight / 2;
+  const weltX = (canvasWrap.scrollLeft + ax) / scale;
+  const weltY = (canvasWrap.scrollTop + ay) / scale;
+
+  scale = neu;
   canvas.width = worldGrid.breite * scale;
   canvas.height = worldGrid.hoehe * scale;
+  canvasWrap.scrollLeft = weltX * scale - ax;
+  canvasWrap.scrollTop = weltY * scale - ay;
   render();
+}
+
+function centerOn(x: number, y: number): void {
+  if (!canvasWrap) return;
+  canvasWrap.scrollLeft = (x + 0.5) * scale - canvasWrap.clientWidth / 2;
+  canvasWrap.scrollTop = (y + 0.5) * scale - canvasWrap.clientHeight / 2;
+}
+
+function setFollow(on: boolean): void {
+  followSelection = on && (selectedNpcId !== null || selectedPlayerId !== null);
+  const checkbox = document.getElementById("follow-checkbox") as HTMLInputElement;
+  checkbox.checked = followSelection;
+  checkbox.disabled = selectedNpcId === null && selectedPlayerId === null;
+  if (followSelection) scheduleRender();
 }
 
 function bindZoomControls(): void {
   document.getElementById("zoom-in-button")!.addEventListener("click", () => setScale(scale + 1));
   document.getElementById("zoom-out-button")!.addEventListener("click", () => setScale(scale - 1));
+  document.getElementById("follow-checkbox")!.addEventListener("change", (e) => {
+    setFollow((e.target as HTMLInputElement).checked);
+  });
 }
 
 // ---- Rendering ----
 
-function render(): void {
-  if (!worldGrid || !ctx || !canvas || currentMapId === null) return;
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(
-    worldGrid.minimapCanvas,
-    0,
-    0,
-    worldGrid.breite,
-    worldGrid.hoehe,
-    0,
-    0,
-    canvas.width,
-    canvas.height
-  );
-  drawNpcs();
-  drawPlayers();
+/** Fasst viele Zeilen-Callbacks (hunderte NPC-Updates pro Tick) zu einem Frame zusammen. */
+function scheduleRender(): void {
+  if (renderPending) return;
+  renderPending = true;
+  requestAnimationFrame(() => {
+    renderPending = false;
+    render();
+  });
 }
 
-// UX-only helper for onInsert/onUpdate/onDelete callbacks that may fire before a map
-// is fully loaded (e.g. right after connecting).
-function renderIfReady(): void {
-  if (worldGrid && ctx && canvas && currentMapId !== null) render();
+function render(): void {
+  if (!worldGrid || !ctx || !canvas || currentMapId === null) return;
+
+  if (followSelection) {
+    const pos = selectionPosition();
+    if (pos) centerOn(pos.x, pos.y);
+  }
+
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(worldGrid.minimapCanvas, 0, 0, worldGrid.breite, worldGrid.hoehe, 0, 0, canvas.width, canvas.height);
+  drawBuildings();
+  drawSelectionOverlay();
+  drawNpcs();
+  drawPlayers();
+  updateHover();
+}
+
+function drawBuildings(): void {
+  for (const g of connection!.db.gebaeude.iter()) {
+    if (g.mapId !== currentMapId) continue;
+    ctx!.globalAlpha = g.fortschritt >= 100 ? 1 : 0.45;
+    ctx!.fillStyle = GEBAEUDE_FARBEN[g.typ] ?? "#fff";
+    ctx!.fillRect(g.x * scale, g.y * scale, scale, scale);
+  }
+  ctx!.globalAlpha = 1;
 }
 
 function drawNpcs(): void {
+  const radius = Math.max(scale / 2 - 1, 2);
   for (const npc of connection!.db.npc.iter()) {
     if (npc.mapId !== currentMapId) continue;
     const px = npc.posX * scale + scale / 2;
     const py = npc.posY * scale + scale / 2;
+    const selected = npc.npcId === selectedNpcId;
     ctx!.beginPath();
-    ctx!.arc(px, py, Math.max(scale / 2 - 1, 2), 0, 2 * Math.PI);
+    ctx!.arc(px, py, selected ? radius + 1 : radius, 0, 2 * Math.PI);
     ctx!.fillStyle = NPC_KATEGORIE_FARBEN[npc.kategorie];
     ctx!.fill();
-    ctx!.lineWidth = npc.npcId === selectedNpcId ? 2 : 1;
-    ctx!.strokeStyle = npc.npcId === selectedNpcId ? "#fff" : "#000";
+    ctx!.lineWidth = selected ? 2 : 1;
+    ctx!.strokeStyle = selected ? "#fff" : npc.npcId === hoverNpcId ? "#ffe680" : "#000";
     ctx!.stroke();
   }
 }
 
 function drawPlayers(): void {
+  const radius = Math.max(scale / 2 - 1, 2);
   for (const player of connection!.db.player.iter()) {
     if (player.mapId !== currentMapId) continue;
     const px = player.posX * scale + scale / 2;
     const py = player.posY * scale + scale / 2;
+    const selected = player.playerId === selectedPlayerId;
     ctx!.beginPath();
-    ctx!.arc(px, py, Math.max(scale / 2 - 1, 2), 0, 2 * Math.PI);
+    ctx!.arc(px, py, selected ? radius + 1 : radius, 0, 2 * Math.PI);
     ctx!.fillStyle = "#c850dc";
     ctx!.fill();
-    ctx!.lineWidth = player.playerId === selectedPlayerId ? 2 : 1;
-    ctx!.strokeStyle = player.playerId === selectedPlayerId ? "#fff" : "#000";
+    ctx!.lineWidth = selected ? 2 : 1;
+    ctx!.strokeStyle = selected ? "#fff" : player.playerId === hoverPlayerId ? "#ffe680" : "#000";
     ctx!.stroke();
   }
 }
 
-// ---- Auswahl-Panels (NPC/Spieler) ----
+/** Wahrnehmungsradius, Laufziel und Sippenaufgabe des ausgewählten NPCs. */
+function drawSelectionOverlay(): void {
+  if (selectedNpcId === null) return;
+  const npc = connection!.db.npc.NpcId.find(selectedNpcId);
+  if (!npc || npc.mapId !== currentMapId) return;
+  const cx = npc.posX * scale + scale / 2;
+  const cy = npc.posY * scale + scale / 2;
 
-function updateNpcPanel(npc: NpcRow | null): void {
+  const profil = connection!.db.npcProfil.Art.find(npc.art);
+  if (profil) {
+    const r = profil.wahrnehmungsradius;
+    ctx!.fillStyle = "rgba(255,255,255,0.08)";
+    ctx!.fillRect((npc.posX - r) * scale, (npc.posY - r) * scale, (2 * r + 1) * scale, (2 * r + 1) * scale);
+    ctx!.strokeStyle = "rgba(255,255,255,0.5)";
+    ctx!.lineWidth = 1;
+    ctx!.strokeRect((npc.posX - r) * scale + 0.5, (npc.posY - r) * scale + 0.5, (2 * r + 1) * scale - 1, (2 * r + 1) * scale - 1);
+  }
+
+  const einblick = ownEinblick();
+  if (!einblick || einblick.npcId !== npc.npcId) return;
+  const linie = (x: number, y: number, farbe: string) => {
+    ctx!.beginPath();
+    ctx!.moveTo(cx, cy);
+    ctx!.lineTo(x * scale + scale / 2, y * scale + scale / 2);
+    ctx!.strokeStyle = farbe;
+    ctx!.lineWidth = 2;
+    ctx!.stroke();
+    ctx!.strokeRect(x * scale, y * scale, scale, scale);
+  };
+  if (einblick.aufgabe !== 0 && (einblick.aufgabeZielX !== 0 || einblick.aufgabeZielY !== 0)) {
+    ctx!.setLineDash([4, 3]);
+    linie(einblick.aufgabeZielX, einblick.aufgabeZielY, "#80c0ff");
+    ctx!.setLineDash([]);
+  }
+  if (einblick.hatZiel) {
+    const flucht = einblick.aktion === 4 || einblick.aktion === 5;
+    linie(einblick.zielX, einblick.zielY, flucht ? "#ff8080" : "#ffe680");
+  }
+}
+
+// ---- Auswahl ----
+
+function ownEinblick(): EinblickRow | undefined {
+  if (!connection?.identity) return undefined;
+  return connection.db.npcEinblick.Beobachter.find(connection.identity) ?? undefined;
+}
+
+function selectionPosition(): { x: number; y: number } | null {
+  if (selectedNpcId !== null) {
+    const npc = connection!.db.npc.NpcId.find(selectedNpcId);
+    return npc ? { x: npc.posX, y: npc.posY } : null;
+  }
+  if (selectedPlayerId !== null) {
+    const p = connection!.db.player.PlayerId.find(selectedPlayerId);
+    return p ? { x: Math.floor(p.posX), y: Math.floor(p.posY) } : null;
+  }
+  return null;
+}
+
+/** Wählt einen NPC aus (null = Auswahl aufheben) und meldet ihn beim Server zur Beobachtung an. */
+function selectNpc(npcId: bigint | null): void {
+  if (npcId !== null) selectedPlayerId = null;
+  if (npcId !== selectedNpcId) {
+    selectedNpcId = npcId;
+    if (connection && ownSessionAuthorized()) {
+      connection.reducers.npcBeobachten({ npcId: npcId ?? 0n }).catch(reportError);
+    }
+  }
+  if (npcId === null && selectedPlayerId === null) setFollow(false);
+  else setFollow(followSelection);
+  updateNpcPanel();
+  updatePlayerPanel();
+  refreshAuswahl();
+  scheduleRender();
+}
+
+function selectPlayer(playerId: bigint | null): void {
+  if (playerId !== null && selectedNpcId !== null) selectNpc(null);
+  selectedPlayerId = playerId;
+  if (playerId === null && selectedNpcId === null) setFollow(false);
+  else setFollow(followSelection);
+  updatePlayerPanel();
+  refreshAuswahl();
+  scheduleRender();
+}
+
+function updateNpcPanel(): void {
   const info = document.getElementById("npc-selected-info")!;
   const deleteButton = document.getElementById("npc-delete-button") as HTMLButtonElement;
+  const npc = selectedNpcId !== null ? connection?.db.npc.NpcId.find(selectedNpcId) : undefined;
   if (!npc) {
     info.textContent = "Kein NPC ausgewählt.";
     deleteButton.disabled = true;
@@ -344,9 +523,10 @@ function updateNpcPanel(npc: NpcRow | null): void {
   deleteButton.disabled = false;
 }
 
-function updatePlayerPanel(player: PlayerRow | null): void {
+function updatePlayerPanel(): void {
   const info = document.getElementById("player-selected-info")!;
   const deleteButton = document.getElementById("player-delete-button") as HTMLButtonElement;
+  const player = selectedPlayerId !== null ? connection?.db.player.PlayerId.find(selectedPlayerId) : undefined;
   if (!player) {
     info.textContent = "Kein Spieler ausgewählt.";
     deleteButton.disabled = true;
@@ -362,24 +542,62 @@ function bindSelectionButtons(): void {
     connection!.reducers
       .npcLoeschen({ npcId: selectedNpcId })
       .then(clearError)
-      .catch((exc) => showError(exc instanceof Error ? exc.message : String(exc)));
-    selectedNpcId = null;
+      .catch(reportError);
     draggingNpcId = null;
-    updateNpcPanel(null);
+    selectNpc(null);
   });
   document.getElementById("player-delete-button")!.addEventListener("click", () => {
     if (selectedPlayerId === null) return;
     connection!.reducers
       .spielerLoeschen({ playerId: selectedPlayerId })
       .then(clearError)
-      .catch((exc) => showError(exc instanceof Error ? exc.message : String(exc)));
-    selectedPlayerId = null;
+      .catch(reportError);
     draggingPlayerId = null;
-    updatePlayerPanel(null);
+    selectPlayer(null);
   });
 }
 
 // ---- Kachel-/Entitäts-Lookup ----
+
+function eventToWorld(e: { clientX: number; clientY: number }): { wx: number; wy: number } {
+  const rect = canvas!.getBoundingClientRect();
+  return { wx: (e.clientX - rect.left) / scale, wy: (e.clientY - rect.top) / scale };
+}
+
+function tileFromEvent(e: { clientX: number; clientY: number }): { x: number; y: number } | null {
+  const { wx, wy } = eventToWorld(e);
+  const x = Math.floor(wx);
+  const y = Math.floor(wy);
+  if (x < 0 || y < 0 || x >= worldGrid!.breite || y >= worldGrid!.hoehe) return null;
+  return { x, y };
+}
+
+// Fangradius: mindestens die eigene Kachel, bei kleinem Zoom einige Pixel mehr, damit man
+// die 4-px-Punkte überhaupt trifft.
+function pickRadius(): number {
+  return Math.max(0.75, 7 / scale);
+}
+
+function pickNpc(e: { clientX: number; clientY: number }): NpcRow | undefined {
+  if (currentMapId === null) return undefined;
+  const { wx, wy } = eventToWorld(e);
+  const npcs = Array.from(connection!.db.npc.iter()).filter((n) => n.mapId === currentMapId);
+  const i = naechsterPunkt(npcs.map((n) => ({ x: n.posX + 0.5, y: n.posY + 0.5 })), wx, wy, pickRadius());
+  return i >= 0 ? npcs[i] : undefined;
+}
+
+function pickPlayer(e: { clientX: number; clientY: number }): PlayerRow | undefined {
+  if (currentMapId === null) return undefined;
+  const { wx, wy } = eventToWorld(e);
+  const players = Array.from(connection!.db.player.iter()).filter((p) => p.mapId === currentMapId);
+  const i = naechsterPunkt(
+    players.map((p) => ({ x: Math.floor(p.posX) + 0.5, y: Math.floor(p.posY) + 0.5 })),
+    wx,
+    wy,
+    pickRadius()
+  );
+  return i >= 0 ? players[i] : undefined;
+}
 
 function findNpcAt(x: number, y: number): NpcRow | undefined {
   if (currentMapId === null) return undefined;
@@ -387,22 +605,6 @@ function findNpcAt(x: number, y: number): NpcRow | undefined {
     if (row.mapId === currentMapId && row.posX === x && row.posY === y) return row;
   }
   return undefined;
-}
-
-function findPlayerAt(x: number, y: number): PlayerRow | undefined {
-  if (currentMapId === null) return undefined;
-  for (const row of connection!.db.player.iter()) {
-    if (row.mapId === currentMapId && Math.floor(row.posX) === x && Math.floor(row.posY) === y) return row;
-  }
-  return undefined;
-}
-
-function tileFromEvent(e: MouseEvent): { x: number; y: number } | null {
-  const rect = canvas!.getBoundingClientRect();
-  const x = Math.floor((e.clientX - rect.left) / scale);
-  const y = Math.floor((e.clientY - rect.top) / scale);
-  if (x < 0 || y < 0 || x >= worldGrid!.breite || y >= worldGrid!.hoehe) return null;
-  return { x, y };
 }
 
 // ---- Pointer-Handling (pro Werkzeug) ----
@@ -421,109 +623,550 @@ async function paintTerrain(tile: { x: number; y: number }): Promise<void> {
       erz: brush.erz,
     });
     worldGrid!.setTile(tile.x, tile.y, { ...brush });
-    render();
+    scheduleRender();
     clearError();
   } catch (exc) {
-    showError(exc instanceof Error ? exc.message : String(exc));
+    reportError(exc);
   }
 }
 
-function handleNpcPointer(tile: { x: number; y: number }): void {
+function handleInfoPointer(e: MouseEvent): void {
+  const npc = pickNpc(e);
+  const player = pickPlayer(e);
+  // Wie beim Hover: liegt ein Spieler im Fangradius, gewinnt er.
+  if (player) {
+    selectPlayer(player.playerId);
+  } else if (npc) {
+    selectNpc(npc.npcId);
+  } else {
+    selectNpc(null);
+    selectPlayer(null);
+  }
+}
+
+function handleNpcPointer(tile: { x: number; y: number }, e: MouseEvent, firstPress: boolean): void {
   if (currentMapId === null) return;
   if (draggingNpcId !== null) {
+    if (findNpcAt(tile.x, tile.y)?.npcId === draggingNpcId) return;
     connection!.reducers
       .npcVerschieben({ npcId: draggingNpcId, x: tile.x, y: tile.y })
       .then(clearError)
-      .catch((exc) => showError(exc instanceof Error ? exc.message : String(exc)));
+      .catch(reportError);
     return;
   }
+  if (!firstPress) return; // Ziehen ohne gegriffenen NPC platziert keine NPC-Spur
 
-  const existing = findNpcAt(tile.x, tile.y);
+  const existing = pickNpc(e);
   if (existing) {
-    selectedNpcId = existing.npcId;
+    selectNpc(existing.npcId);
     draggingNpcId = existing.npcId;
-    updateNpcPanel(existing);
-    render();
     return;
   }
 
   connection!.reducers
     .npcErstellen({ mapId: currentMapId, kategorie: npcBrush.kategorie, art: npcBrush.art, x: tile.x, y: tile.y })
     .then(clearError)
-    .catch((exc) => showError(exc instanceof Error ? exc.message : String(exc)));
+    .catch(reportError);
 }
 
-function handlePlayerPointer(tile: { x: number; y: number }): void {
+function handlePlayerPointer(tile: { x: number; y: number }, e: MouseEvent, firstPress: boolean): void {
   if (draggingPlayerId !== null) {
     connection!.reducers
       .spielerVerschieben({ playerId: draggingPlayerId, x: tile.x, y: tile.y })
       .then(clearError)
-      .catch((exc) => showError(exc instanceof Error ? exc.message : String(exc)));
+      .catch(reportError);
     return;
   }
+  if (!firstPress) return;
 
-  const existing = findPlayerAt(tile.x, tile.y);
+  const existing = pickPlayer(e);
   if (existing) {
-    selectedPlayerId = existing.playerId;
+    selectPlayer(existing.playerId);
     draggingPlayerId = existing.playerId;
-    updatePlayerPanel(existing);
-    render();
   }
   // Klick auf leere Kachel im Spieler-Werkzeug tut nichts - Spieler entstehen nur über Register.
 }
 
-function updateHover(e: MouseEvent): void {
-  const tile = tileFromEvent(e);
-  if (!tile) return;
-  let text = `Kachel: (${tile.x}, ${tile.y})`;
-
-  const t = worldGrid!.getTile(tile.x, tile.y);
-  if (t) {
-    text += ` - ${BIOM_NAMES[t.biom]} | Kräuter ${t.kraeuter}, Spirit Stones ${t.spiritStones}, Holz ${t.holz}, Erz ${t.erz}`;
-  }
-  const npc = findNpcAt(tile.x, tile.y);
-  if (npc) text += ` | NPC: ${NPC_ART_NAMES[npc.art]} (${npc.hp}/${npc.hpMaximum})`;
-  const player = findPlayerAt(tile.x, tile.y);
-  if (player) text += ` | Spieler: ${player.name} (Stufe ${player.stufe})`;
-
-  document.getElementById("editor-hover")!.textContent = text;
-}
-
-function handlePointerAt(e: MouseEvent): void {
+function handlePointerAt(e: MouseEvent, firstPress: boolean): void {
   const tile = tileFromEvent(e);
   if (!tile) return;
   if (lastPaintedTile && lastPaintedTile.x === tile.x && lastPaintedTile.y === tile.y) return;
   lastPaintedTile = tile;
 
-  if (currentTool === "terrain") paintTerrain(tile);
-  else if (currentTool === "npc") handleNpcPointer(tile);
-  else handlePlayerPointer(tile);
+  if (currentTool === "info") {
+    if (firstPress) handleInfoPointer(e);
+  } else if (currentTool === "terrain") paintTerrain(tile);
+  else if (currentTool === "npc") handleNpcPointer(tile, e, firstPress);
+  else handlePlayerPointer(tile, e, firstPress);
 }
 
+// ---- Hover ----
+
+function updateHover(): void {
+  const tip = document.getElementById("hover-tip")!;
+  const line = document.getElementById("editor-hover")!;
+  if (!lastMouse || !worldGrid || panning) {
+    tip.classList.add("hidden");
+    setHover(null, null);
+    return;
+  }
+  const tile = tileFromEvent(lastMouse);
+  if (!tile) {
+    tip.classList.add("hidden");
+    setHover(null, null);
+    return;
+  }
+
+  let text = `Kachel: (${tile.x}, ${tile.y})`;
+  const t = worldGrid.getTile(tile.x, tile.y);
+  if (t) {
+    text += ` - ${BIOM_NAMES[t.biom]} | Kräuter ${t.kraeuter}, Spirit Stones ${t.spiritStones}, Holz ${t.holz}, Erz ${t.erz}`;
+  }
+  line.textContent = text;
+
+  const npc = pickNpc(lastMouse);
+  const player = pickPlayer(lastMouse);
+  setHover(player ? null : npc?.npcId ?? null, player?.playerId ?? null);
+
+  let html = "";
+  if (player) html = playerTipHtml(player);
+  else if (npc) html = npcTipHtml(npc);
+  if (!html) {
+    tip.classList.add("hidden");
+    return;
+  }
+  tip.innerHTML = html;
+  tip.classList.remove("hidden");
+  const breite = tip.offsetWidth;
+  const hoehe = tip.offsetHeight;
+  let left = lastMouse.clientX + 16;
+  let top = lastMouse.clientY + 16;
+  if (left + breite > window.innerWidth - 4) left = lastMouse.clientX - breite - 12;
+  if (top + hoehe > window.innerHeight - 4) top = lastMouse.clientY - hoehe - 12;
+  tip.style.left = `${Math.max(4, left)}px`;
+  tip.style.top = `${Math.max(4, top)}px`;
+}
+
+function setHover(npcId: bigint | null, playerId: bigint | null): void {
+  if (npcId === hoverNpcId && playerId === hoverPlayerId) return;
+  hoverNpcId = npcId;
+  hoverPlayerId = playerId;
+  scheduleRender();
+}
+
+function sippeText(sippeId: bigint): string {
+  if (sippeId === 0n) return "";
+  const sippe = connection!.db.sippe.SippeId.find(sippeId);
+  if (!sippe) return `Sippe #${sippeId}`;
+  const siedlung = sippe.siedlungId !== 0n ? connection!.db.siedlung.SiedlungId.find(sippe.siedlungId) : undefined;
+  return `Sippe ${escapeHtml(sippe.name)}${siedlung ? ` (${escapeHtml(siedlung.name)})` : " (nomadisch)"}`;
+}
+
+function npcTipHtml(npc: NpcRow): string {
+  let html = `<b>${NPC_ART_NAMES[npc.art] ?? `Art ${npc.art}`}</b> #${npc.npcId}<br>HP ${npc.hp}/${npc.hpMaximum} · (${npc.posX}, ${npc.posY})`;
+  const sippe = sippeText(npc.sippeId);
+  if (sippe) html += `<br>${sippe}`;
+  const einblick = ownEinblick();
+  if (einblick && einblick.npcId === npc.npcId) html += `<br>${name(AKTION_NAMEN, einblick.aktion)}`;
+  return html;
+}
+
+function playerTipHtml(p: PlayerRow): string {
+  return (
+    `<b>${escapeHtml(p.name)}</b> (Spieler #${p.playerId})<br>` +
+    `Stufe ${p.stufe} · HP ${p.hp}/${p.hpMaximum} · Qi ${p.qi}/${p.qiMaximum}<br>` +
+    `${p.online ? "online" : "offline"} · ${p.tode} Tode`
+  );
+}
+
+// ---- Canvas-Events ----
+
 function bindCanvasEvents(): void {
+  canvas!.addEventListener("contextmenu", (e) => e.preventDefault());
+
   canvas!.addEventListener("mousedown", (e) => {
+    if (e.button === 2) {
+      // Rechte Maustaste gedrückt halten: Kamera greifen und ziehen.
+      e.preventDefault();
+      panning = {
+        startX: e.clientX,
+        startY: e.clientY,
+        scrollLeft: canvasWrap!.scrollLeft,
+        scrollTop: canvasWrap!.scrollTop,
+      };
+      setFollow(false);
+      canvasWrap!.classList.add("panning");
+      updateHover();
+      return;
+    }
+    if (e.button !== 0) return;
     painting = true;
     lastPaintedTile = null;
-    handlePointerAt(e);
+    handlePointerAt(e, true);
   });
-  window.addEventListener("mouseup", () => {
+
+  window.addEventListener("mouseup", (e) => {
+    if (e.button === 2) {
+      if (panning) {
+        panning = null;
+        canvasWrap!.classList.remove("panning");
+        updateHover();
+      }
+      return;
+    }
     painting = false;
     lastPaintedTile = null;
     draggingNpcId = null;
     draggingPlayerId = null;
   });
-  canvas!.addEventListener("mousemove", (e) => {
-    updateHover(e);
-    if (painting) handlePointerAt(e);
+
+  window.addEventListener("mousemove", (e) => {
+    if (!panning) return;
+    canvasWrap!.scrollLeft = panning.scrollLeft - (e.clientX - panning.startX);
+    canvasWrap!.scrollTop = panning.scrollTop - (e.clientY - panning.startY);
   });
+
+  canvas!.addEventListener("mousemove", (e) => {
+    lastMouse = { clientX: e.clientX, clientY: e.clientY };
+    if (panning) return;
+    updateHover();
+    if (painting) handlePointerAt(e, false);
+  });
+
+  canvas!.addEventListener("mouseleave", () => {
+    lastMouse = null;
+    updateHover();
+  });
+
   canvas!.addEventListener(
     "wheel",
     (e) => {
       e.preventDefault();
-      setScale(scale + (e.deltaY < 0 ? 1 : -1));
+      setScale(scale + (e.deltaY < 0 ? 1 : -1), e);
     },
     { passive: false }
   );
+}
+
+// ---- Info-Tab ----
+
+function zeile(schluessel: string, wert: string): string {
+  return `<div class="zeile"><span class="schluessel">${schluessel}</span><span class="wert">${wert}</span></div>`;
+}
+
+function balken(anteil: number, marke: number | null, klasse: string): string {
+  const pct = Math.min(Math.max(anteil, 0), 1) * 100;
+  const m = marke !== null ? `<i style="left:${Math.min(Math.max(marke, 0), 1) * 100}%"></i>` : "";
+  return `<div class="balken"><span class="${klasse}" style="width:${pct}%"></span>${m}</div>`;
+}
+
+function zielBeschreibung(x: number, y: number): string {
+  let text = `(${x}, ${y})`;
+  const ziel = findNpcAt(x, y);
+  if (ziel) text += ` - ${NPC_ART_NAMES[ziel.art]} #${ziel.npcId}`;
+  for (const p of connection!.db.player.iter()) {
+    if (p.mapId === currentMapId && Math.floor(p.posX) === x && Math.floor(p.posY) === y) {
+      text += ` - Spieler ${escapeHtml(p.name)}`;
+      break;
+    }
+  }
+  return text;
+}
+
+function npcDetailHtml(npc: NpcRow): string {
+  const profil = connection!.db.npcProfil.Art.find(npc.art);
+  let html = `<b>${NPC_ART_NAMES[npc.art]}</b> #${npc.npcId} · ${NPC_KATEGORIE_NAMEN[npc.kategorie] ?? ""}`;
+  html += zeile("HP", `${npc.hp}/${npc.hpMaximum}`) + balken(npc.hp / Math.max(1, npc.hpMaximum), null, "");
+  html += zeile("Position", `(${npc.posX}, ${npc.posY})`);
+  const sippe = sippeText(npc.sippeId);
+  if (sippe) html += zeile("Sippe", sippe);
+
+  const e = ownEinblick();
+  if (!e || e.npcId !== npc.npcId) return html + `<p class="editor-hint">Verhalten wird geladen...</p>`;
+
+  html += zeile("Tut gerade", `<b>${name(AKTION_NAMEN, e.aktion)}</b>`);
+  if (e.hatZiel) html += zeile("Laufziel", zielBeschreibung(e.zielX, e.zielY));
+
+  if (profil && profil.ernaehrung !== 0) {
+    const verhungert = Math.max(1, profil.verhungertNachS);
+    const anteil = e.sattSeitS / verhungert;
+    const klasse = !e.hungrig ? "" : anteil > 0.75 ? "krit" : "warn";
+    html += zeile(
+      "Hunger",
+      `${e.hungrig ? "<b>hungrig</b>" : "satt"} - letzte Mahlzeit vor ${formatDauer(e.sattSeitS)}<br>` +
+        `hungrig ab ${formatDauer(profil.hungrigNachS)}, verhungert ab ${formatDauer(profil.verhungertNachS)}`
+    );
+    html += balken(anteil, profil.hungrigNachS / verhungert, klasse);
+  } else {
+    html += zeile("Hunger", "braucht keine Nahrung");
+  }
+
+  if (profil && profil.lebensdauerS > 0) {
+    html += zeile(
+      "Alter",
+      `${formatDauer(e.alterS)} von ${formatDauer(profil.lebensdauerS)} ${e.erwachsen ? "(erwachsen)" : `(erwachsen ab ${formatDauer(profil.erwachsenAbS)})`}`
+    );
+    html += balken(e.alterS / profil.lebensdauerS, profil.erwachsenAbS / profil.lebensdauerS, e.alterS > profil.lebensdauerS ? "krit" : "");
+  } else {
+    html += zeile("Alter", `${formatDauer(e.alterS)} (unsterblich)`);
+  }
+
+  let ausdauer = name(AUSDAUER_NAMEN, e.ausdauer);
+  if (e.ausdauerRestS > 0) ausdauer += ` (noch ${formatDauer(e.ausdauerRestS)})`;
+  html += zeile("Ausdauer", ausdauer);
+
+  if (e.gruppeId !== 0n) {
+    const gruender = e.gruppeId === npc.npcId ? "selbst Gründer" : `Gründer #${e.gruppeId}`;
+    html += zeile("Gruppe", `${e.gruppenGroesse || "?"} Mitglieder, ${gruender}`);
+  } else {
+    html += zeile("Gruppe", "Einzelgänger");
+  }
+
+  if (e.alarmRestS > 0) {
+    let feind = "?";
+    if (e.feindNpcId !== 0n) {
+      const f = connection!.db.npc.NpcId.find(e.feindNpcId);
+      feind = f ? `${NPC_ART_NAMES[f.art]} #${f.npcId}` : `NPC #${e.feindNpcId}`;
+    } else if (e.feindSpielerId !== 0n) {
+      const f = connection!.db.player.PlayerId.find(e.feindSpielerId);
+      feind = f ? `Spieler ${escapeHtml(f.name)}` : `Spieler #${e.feindSpielerId}`;
+    }
+    html += zeile("Alarm", `<b>${feind}</b>, noch ${formatDauer(e.alarmRestS)}`);
+  }
+
+  if (e.aufgabe !== 0) {
+    html += zeile("Aufgabe", `${name(AUFGABE_NAMEN, e.aufgabe)} → (${e.aufgabeZielX}, ${e.aufgabeZielY})`);
+  }
+
+  let fortpflanzung: string;
+  if (!profil || profil.wurfgroesse === 0) fortpflanzung = "pflanzt sich nicht fort";
+  else if (!e.erwachsen) fortpflanzung = "noch nicht erwachsen";
+  else if (e.hungrig) fortpflanzung = "zu hungrig";
+  else if (e.fortpflanzungInS > 0) fortpflanzung = `in ${formatDauer(e.fortpflanzungInS)}`;
+  else fortpflanzung = "bereit (braucht Partner in der Nähe)";
+  html += zeile("Fortpflanzung", fortpflanzung);
+  return html;
+}
+
+function playerDetailHtml(p: PlayerRow): string {
+  return (
+    `<b>${escapeHtml(p.name)}</b> (Spieler #${p.playerId})` +
+    zeile("Status", p.online ? "online" : "offline") +
+    zeile("HP", `${p.hp}/${p.hpMaximum}`) +
+    balken(p.hp / Math.max(1, p.hpMaximum), null, "") +
+    zeile("Qi", `${p.qi}/${p.qiMaximum}`) +
+    zeile("Stufe", String(p.stufe)) +
+    zeile("Tode", String(p.tode)) +
+    zeile("Position", `(${p.posX.toFixed(1)}, ${p.posY.toFixed(1)})`)
+  );
+}
+
+function refreshAuswahl(): void {
+  const el = document.getElementById("auswahl-info");
+  if (!el || !connection) return;
+  if (selectedNpcId !== null) {
+    const npc = connection.db.npc.NpcId.find(selectedNpcId);
+    el.innerHTML = npc ? npcDetailHtml(npc) : "NPC nicht mehr vorhanden.";
+  } else if (selectedPlayerId !== null) {
+    const p = connection.db.player.PlayerId.find(selectedPlayerId);
+    el.innerHTML = p ? playerDetailHtml(p) : "Spieler nicht mehr vorhanden.";
+  } else {
+    el.textContent = "Nichts ausgewählt - Linksklick auf einen NPC oder Spieler.";
+  }
+}
+
+function verlaufZeilen(): VerlaufRow[] {
+  return Array.from(connection!.db.oekoVerlauf.iter())
+    .filter((v) => v.mapId === currentMapId)
+    .sort((a, b) => (a.zeitUs < b.zeitUs ? -1 : a.zeitUs > b.zeitUs ? 1 : 0));
+}
+
+function refreshBestand(): void {
+  const tabelle = document.getElementById("bestand-tabelle")!;
+  const arten = NPC_ART_NAMES.length;
+  const anzahl = new Array<number>(arten).fill(0);
+  let gesamt = 0;
+  for (const npc of connection!.db.npc.iter()) {
+    if (npc.mapId !== currentMapId) continue;
+    if (npc.art < arten) anzahl[npc.art]++;
+    gesamt++;
+  }
+  document.getElementById("bestand-summe")!.textContent = `${gesamt} NPCs`;
+
+  const fenster = Number((document.getElementById("verlauf-fenster") as HTMLSelectElement).value) || 10;
+  const verlauf = verlaufZeilen();
+  const summen = verlaufSummieren(verlauf, fenster, arten);
+
+  const zelle = (n: number, vorzeichen: string) => (n ? `<td>${vorzeichen}${n}</td>` : `<td class="leise">-</td>`);
+  let html =
+    `<tr><th>Art</th><th title="lebend / Obergrenze pro Karte">Anz.</th><th title="Bestand über den gespeicherten Verlauf">Verlauf</th>` +
+    `<th title="geboren">Geb.</th><th title="verhungert">Hung.</th><th title="an Altersschwäche gestorben">Alter</th>` +
+    `<th title="von NPCs getötet">Ger.</th><th title="von Spielern getötet">Sp.</th></tr>`;
+  for (let art = 0; art < arten; art++) {
+    const profil = connection!.db.npcProfil.Art.find(art);
+    const kategorie = NPC_KATEGORIE_ARTEN.findIndex(([a, b]) => art >= a && art <= b);
+    const max = profil ? `<span class="leise">/${profil.maxProKarte}</span>` : "";
+    html +=
+      `<tr>` +
+      `<td><span class="punkt" style="background:${NPC_KATEGORIE_FARBEN[kategorie]}"></span>${NPC_ART_NAMES[art]}</td>` +
+      `<td class="${anzahl[art] === 0 ? "null" : ""}">${anzahl[art]}${max}</td>` +
+      `<td><canvas width="44" height="14" data-spark="${art}"></canvas></td>` +
+      zelle(summen.geboren[art], "+") +
+      zelle(summen.verhungert[art], "−") +
+      zelle(summen.altersschwach[art], "−") +
+      zelle(summen.gerissen[art], "−") +
+      zelle(summen.durchSpieler[art], "−") +
+      `</tr>`;
+  }
+  tabelle.innerHTML = html;
+
+  // Sparklines: Bestand über die gesamte gespeicherte Historie (bis 12 h), je Art auf ihr Maximum skaliert.
+  for (const c of Array.from(tabelle.querySelectorAll<HTMLCanvasElement>("canvas[data-spark]"))) {
+    const art = Number(c.dataset.spark);
+    const werte = verlauf.map((v) => v.bestand[art] ?? 0);
+    werte.push(anzahl[art]);
+    const g = c.getContext("2d")!;
+    const punkte = sparklinePunkte(werte, c.width - 2, c.height - 3);
+    g.beginPath();
+    punkte.forEach(([x, y], i) => (i === 0 ? g.moveTo(x + 1, y + 1.5) : g.lineTo(x + 1, y + 1.5)));
+    g.strokeStyle = anzahl[art] === 0 ? "#e67878" : "#9ad09a";
+    g.lineWidth = 1;
+    g.stroke();
+  }
+
+  const stand = document.getElementById("verlauf-stand")!;
+  if (verlauf.length === 0) {
+    stand.textContent = "Noch kein Verlauf - der Server schreibt etwa jede Minute eine Zeile.";
+  } else {
+    const dauerMin = Math.round(Number(verlauf[verlauf.length - 1].zeitUs - verlauf[0].zeitUs) / 60e6);
+    stand.textContent =
+      `Zähler über ${summen.zeilen} Minute(n). Verlauf: ${verlauf.length} Einträge über ${formatDauer(dauerMin * 60)}. ` +
+      `Zähler beginnen nach einem Publish neu.`;
+  }
+}
+
+function refreshSiedlungen(): void {
+  const tabelle = document.getElementById("siedlungen-tabelle")!;
+  const siedlungen = Array.from(connection!.db.siedlung.iter()).filter((s) => s.mapId === currentMapId);
+  document.getElementById("siedlungen-summe")!.textContent = `${siedlungen.length}`;
+  if (siedlungen.length === 0) {
+    tabelle.innerHTML = `<tr><td class="leise">Keine Siedlungen auf dieser Karte.</td></tr>`;
+    return;
+  }
+
+  const mitglieder = new Map<bigint, number>();
+  for (const npc of connection!.db.npc.iter()) {
+    if (npc.mapId === currentMapId && npc.sippeId !== 0n) mitglieder.set(npc.sippeId, (mitglieder.get(npc.sippeId) ?? 0) + 1);
+  }
+  const gebaeude = new Map<bigint, { typ: number[]; baustellen: number }>();
+  for (const g of connection!.db.gebaeude.iter()) {
+    if (g.mapId !== currentMapId) continue;
+    let e = gebaeude.get(g.siedlungId);
+    if (!e) gebaeude.set(g.siedlungId, (e = { typ: [0, 0, 0], baustellen: 0 }));
+    if (g.fortschritt >= 100) e.typ[g.typ] = (e.typ[g.typ] ?? 0) + 1;
+    else e.baustellen++;
+  }
+
+  let html =
+    `<tr><th>Siedlung</th><th title="Mitglieder der Sippe">Einw.</th><th>Holz</th><th>Erz</th><th>Nahr.</th>` +
+    `<th title="Hütten / Lager / Felder (+ Baustellen)">H/L/F</th></tr>`;
+  siedlungen.sort((a, b) => a.name.localeCompare(b.name));
+  for (const s of siedlungen) {
+    const sippe = connection!.db.sippe.SippeId.find(s.sippeId);
+    const farbe = sippe ? `#${sippe.farbe.toString(16).padStart(6, "0")}` : "#888";
+    const g = gebaeude.get(s.siedlungId) ?? { typ: [0, 0, 0], baustellen: 0 };
+    html +=
+      `<tr class="klickbar" data-x="${s.zentrumX}" data-y="${s.zentrumY}" title="Kamera auf (${s.zentrumX}, ${s.zentrumY})">` +
+      `<td><span class="punkt" style="background:${farbe}"></span>${escapeHtml(s.name)}</td>` +
+      `<td>${mitglieder.get(s.sippeId) ?? 0}</td><td>${s.holz}</td><td>${s.erz}</td><td>${s.nahrung}</td>` +
+      `<td>${g.typ[0]}/${g.typ[1]}/${g.typ[2]}${g.baustellen ? ` +${g.baustellen}` : ""}</td>` +
+      `</tr>`;
+  }
+  tabelle.innerHTML = html;
+}
+
+function profilHtml(p: ProfilRow): string {
+  const liste = (m: number) => artenAusMaske(m).join(", ") || "-";
+  let html = "";
+  html += zeile("HP / Schaden", `${p.hpMaximum} / ${p.schaden}`);
+  html += zeile("Wahrnehmung", `${p.wahrnehmungsradius} Kacheln`);
+  html += zeile("Ernährung", name(ERNAEHRUNG_NAMEN, p.ernaehrung));
+  html += zeile("Jagt", liste(p.beuteMaske));
+  html += zeile("Flieht vor", liste(p.bedrohungMaske) + (p.fliehtVorSpielern ? ", Spielern" : ""));
+  html += zeile(
+    "Spieler",
+    [p.naehertSichSpielern ? "nähert sich" : "", p.greiftSpielerAn ? "greift an" : "", p.fliehtVorSpielern ? "flieht" : ""]
+      .filter(Boolean)
+      .join(", ") || "ignoriert"
+  );
+  html += zeile(
+    "Sprint",
+    p.sprintSchritte > 1
+      ? `${p.sprintSchritte} Felder/s für ${formatDauer(p.sprintDauerS)}, dann ${formatDauer(p.erholungS)} erschöpft`
+      : "kein Sprint"
+  );
+  html += zeile("Masse", `${p.masse} kg`);
+  if (p.ernaehrung !== 0) {
+    html += zeile("Hunger", `hungrig nach ${formatDauer(p.hungrigNachS)}, verhungert nach ${formatDauer(p.verhungertNachS)}`);
+  }
+  html += zeile(
+    "Leben",
+    p.lebensdauerS > 0 ? `${formatDauer(p.lebensdauerS)} (erwachsen ab ${formatDauer(p.erwachsenAbS)})` : "unsterblich"
+  );
+  html += zeile(
+    "Nachwuchs",
+    p.wurfgroesse > 0 ? `${p.wurfgroesse} je Wurf, alle ${formatDauer(p.reproCooldownS)}` : "keiner"
+  );
+  html += zeile("Gruppe", p.gruppeMax > 1 ? `${p.gruppeMin}-${p.gruppeMax}` : "Einzelgänger");
+  html += zeile("Wandern", p.wandertBeiLeerlauf ? `${Math.round(p.wanderChance * 100)} % pro Tick` : "bleibt stehen");
+  html += zeile("Max / Karte", String(p.maxProKarte));
+  html += zeile("Spawngewicht", String(p.spawnGewicht));
+  return html;
+}
+
+function renderProfiles(): void {
+  const liste = document.getElementById("profile-liste");
+  if (!liste || !connection) return;
+  const offen = new Set(
+    Array.from(liste.querySelectorAll<HTMLDetailsElement>("details[open]")).map((d) => d.dataset.art)
+  );
+  const profile = Array.from(connection.db.npcProfil.iter()).sort((a, b) => a.art - b.art);
+  if (profile.length === 0) {
+    liste.innerHTML = `<p class="editor-hint">Profile werden geladen...</p>`;
+    return;
+  }
+  liste.innerHTML = profile
+    .map((p) => {
+      const kategorie = NPC_KATEGORIE_ARTEN.findIndex(([a, b]) => p.art >= a && p.art <= b);
+      return (
+        `<details data-art="${p.art}"${offen.has(String(p.art)) ? " open" : ""}>` +
+        `<summary><span class="punkt" style="background:${NPC_KATEGORIE_FARBEN[kategorie]}"></span>${NPC_ART_NAMES[p.art] ?? p.art}</summary>` +
+        `<div class="info-block">${profilHtml(p)}</div></details>`
+      );
+    })
+    .join("");
+}
+
+function refreshInfoPanel(): void {
+  if (!connection || currentMapId === null) return;
+  refreshAuswahl();
+  if (currentTool !== "info") return;
+  refreshBestand();
+  refreshSiedlungen();
+}
+
+function bindInfoPanel(): void {
+  document.getElementById("verlauf-fenster")!.addEventListener("change", refreshInfoPanel);
+  document.getElementById("siedlungen-tabelle")!.addEventListener("click", (e) => {
+    const row = (e.target as HTMLElement).closest<HTMLTableRowElement>("tr[data-x]");
+    if (!row) return;
+    setFollow(false);
+    centerOn(Number(row.dataset.x), Number(row.dataset.y));
+    scheduleRender();
+  });
+  // Tabellen sekündlich auffrischen (ein NpcTick pro Sekunde) statt bei jedem der
+  // hunderten Zeilen-Callbacks.
+  window.setInterval(refreshInfoPanel, 1000);
 }
 
 // ---- Boot ----
@@ -533,6 +1176,7 @@ async function startEditor(): Promise<void> {
   document.getElementById("editor-screen")!.classList.remove("hidden");
 
   canvas = document.getElementById("editor-canvas") as HTMLCanvasElement;
+  canvasWrap = document.getElementById("editor-canvas-wrap");
   ctx = canvas.getContext("2d")!;
 
   buildPalette();
@@ -543,6 +1187,7 @@ async function startEditor(): Promise<void> {
   bindCanvasEvents();
   bindMapControls();
   bindSelectionButtons();
+  bindInfoPanel();
 
   try {
     await subscribeMapList();
@@ -550,6 +1195,10 @@ async function startEditor(): Promise<void> {
     setStatus(`Fehler: ${exc instanceof Error ? exc.message : String(exc)}`);
     return;
   }
+  // Profile spiegeln die gerade publizierten NPC_VERHALTEN-Konstanten.
+  connection!.reducers.npcProfileAbgleichen({}).catch(reportError);
+  // Eine Beobachtung aus einer früheren Sitzung dieser Identity beenden.
+  if (ownEinblick()) connection!.reducers.npcBeobachten({ npcId: 0n }).catch(reportError);
 
   const firstMap = Array.from(connection!.db.worldMeta.iter()).sort((a, b) => a.mapId - b.mapId)[0];
   if (!firstMap) {
@@ -590,33 +1239,45 @@ function boot(): void {
       conn.db.worldMeta.onInsert(() => refreshMapList());
       conn.db.worldMeta.onUpdate(() => refreshMapList());
 
-      conn.db.npc.onInsert(() => renderIfReady());
+      conn.db.npc.onInsert(() => scheduleRender());
       conn.db.npc.onUpdate((_ctx, _old, row) => {
-        renderIfReady();
-        if (row.npcId === selectedNpcId) updateNpcPanel(row);
+        scheduleRender();
+        if (row.npcId === selectedNpcId) updateNpcPanel();
       });
       conn.db.npc.onDelete((_ctx, row) => {
-        renderIfReady();
+        scheduleRender();
         if (row.npcId === selectedNpcId) {
-          selectedNpcId = null;
           draggingNpcId = null;
-          updateNpcPanel(null);
+          selectNpc(null);
         }
       });
 
-      conn.db.player.onInsert(() => renderIfReady());
+      conn.db.player.onInsert(() => scheduleRender());
       conn.db.player.onUpdate((_ctx, _old, row) => {
-        renderIfReady();
-        if (row.playerId === selectedPlayerId) updatePlayerPanel(row);
+        scheduleRender();
+        if (row.playerId === selectedPlayerId) updatePlayerPanel();
       });
       conn.db.player.onDelete((_ctx, row) => {
-        renderIfReady();
+        scheduleRender();
         if (row.playerId === selectedPlayerId) {
-          selectedPlayerId = null;
           draggingPlayerId = null;
-          updatePlayerPanel(null);
+          selectPlayer(null);
         }
       });
+
+      conn.db.gebaeude.onInsert(() => scheduleRender());
+      conn.db.gebaeude.onUpdate(() => scheduleRender());
+      conn.db.gebaeude.onDelete(() => scheduleRender());
+
+      // Einblick: kommt einmal pro NpcTick für den beobachteten NPC.
+      const einblickGeaendert = () => {
+        refreshAuswahl();
+        scheduleRender();
+      };
+      conn.db.npcEinblick.onInsert(einblickGeaendert);
+      conn.db.npcEinblick.onUpdate(einblickGeaendert);
+      conn.db.npcProfil.onInsert(() => renderProfiles());
+      conn.db.npcProfil.onUpdate(() => renderProfiles());
 
       conn
         .subscriptionBuilder()

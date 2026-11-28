@@ -431,6 +431,11 @@ public static partial class Module
         public bool[]       NpcGeaendert = Array.Empty<bool>();
         public bool[]       ZustandGeaendert = Array.Empty<bool>();
         public bool[]       ZustandNeu = Array.Empty<bool>();
+        // Nur für den Editor-Einblick (Einblick.cs): Entscheidung und Laufziel dieses Ticks.
+        public byte[]       Aktionen = Array.Empty<byte>();
+        public bool[]       AktZielGesetzt = Array.Empty<bool>();
+        public short[]      AktZielX = Array.Empty<short>();
+        public short[]      AktZielY = Array.Empty<short>();
         public List<Player> Spieler = new();
         public NpcRaster    Raster = new();
         public int[]        ArtAnzahl = new int[NPC_ARTEN];
@@ -475,6 +480,10 @@ public static partial class Module
             NpcGeaendert     = new bool[n],
             ZustandGeaendert = new bool[n],
             ZustandNeu       = new bool[n],
+            Aktionen         = new byte[n],
+            AktZielGesetzt   = new bool[n],
+            AktZielX         = new short[n],
+            AktZielY         = new short[n],
             Spieler          = OnlineSpieler(ctx, mapId),
             Lebend           = n,
         };
@@ -622,6 +631,7 @@ public static partial class Module
     {
         long jetzt = ctx.Timestamp.MicrosecondsSinceUnixEpoch;
         var biome = BiomKarte(ctx, mapId);
+        var anzahl = new int[NPC_ARTEN]; // MaxProKarte gilt auch beim Spawn (vorher z. B. 96 Wölfe bei 80)
         foreach (var tile in ctx.Db.WorldTile.MapId.Filter(mapId))
         {
             if (tile.BiomTyp == (byte)Biom.Wasser || tile.BiomTyp == (byte)Biom.Berg) continue;
@@ -631,30 +641,38 @@ public static partial class Module
 
             var kategorie = KategorieWuerfeln(ctx, NPC_KATEGORIE_GEWICHTE[tile.BiomTyp]);
             byte art = ArtWuerfeln(ctx, kategorie);
-            GruppeSpawnen(ctx, biome, mapId, art, tile.X, tile.Y, jetzt);
+            if (anzahl[art] >= NPC_VERHALTEN[art].MaxProKarte) continue;
+            anzahl[art] += GruppeSpawnen(ctx, biome, mapId, art, tile.X, tile.Y, jetzt,
+                NPC_VERHALTEN[art].MaxProKarte - anzahl[art]);
         }
     }
 
-    // Einzelgänger oder - bei GruppeMax > 1 - ein Rudel/eine Herde um (x, y) herum.
-    private static void GruppeSpawnen(ReducerContext ctx, byte[] biome, uint mapId, byte art, short x, short y, long jetzt)
+    // Einzelgänger oder - bei GruppeMax > 1 - ein Rudel/eine Herde um (x, y) herum, höchstens
+    // maxAnzahl NPCs. Liefert die Zahl der angelegten NPCs.
+    private static int GruppeSpawnen(ReducerContext ctx, byte[] biome, uint mapId, byte art, short x, short y, long jetzt,
+        int maxAnzahl = int.MaxValue)
     {
         var p = NPC_VERHALTEN[art];
         byte kategorie = KategorieFuerArt(art);
+        if (maxAnzahl <= 0) return 0;
         if (p.GruppeMax <= 1)
         {
             NpcEinfuegen(ctx, mapId, kategorie, art, x, y, jetzt, verteilt: true);
-            return;
+            return 1;
         }
         ulong sippeId = art == (byte)NpcArt.Wanderer ? SippeAnlegen(ctx, mapId).SippeId : 0;
         var gruender = NpcEinfuegen(ctx, mapId, kategorie, art, x, y, jetzt, verteilt: true, gruendetGruppe: true, sippeId: sippeId);
-        int groesse = ctx.Rng.Next(p.GruppeMin, p.GruppeMax + 1);
+        int groesse = Math.Min(ctx.Rng.Next(p.GruppeMin, p.GruppeMax + 1), maxAnzahl);
+        int angelegt = 1;
         short px = x, py = y;
         for (int m = 1; m < groesse; m++)
         {
             if (!ZufaelligerSchritt(ctx, biome, px, py, out short mx, out short my)) break;
             NpcEinfuegen(ctx, mapId, kategorie, art, mx, my, jetzt, verteilt: true, gruppeId: gruender.NpcId, sippeId: sippeId);
+            angelegt++;
             px = mx; py = my;
         }
+        return angelegt;
     }
 
     private static NpcKategorie KategorieWuerfeln(ReducerContext ctx, float[] gewichte)
@@ -724,7 +742,9 @@ public static partial class Module
         if (k == null) return 0;
         for (int i = 0; i < k.Npcs.Length; i++)
             if (!k.Tot[i]) NpcHandeln(ctx, k, i, jetzt);
+        VerhaltenZaehlen(k, jetzt);
         ZustandSpeichern(ctx, k);
+        EinblickeSchreiben(ctx, k, jetzt);
         return k.Lebend;
     }
 
@@ -735,6 +755,7 @@ public static partial class Module
     {
         var p = NPC_VERHALTEN[k.Npcs[i].Art];
         bool hungrig = IstHungrig(p, k.Zustand[i], jetzt);
+        k.Aktionen[i] = (byte)Aktion.Nichts;
 
         // Alarm: die eigene Gruppe (oder der NPC selbst) wurde angegriffen. Kämpfer (Schaden > 0)
         // stellen den Angreifer, alle anderen fliehen vor ihm - überstimmt die normale Flucht,
@@ -742,6 +763,7 @@ public static partial class Module
         var feind = AlarmZiel(k, i, jetzt);
         if (feind.Gefunden)
         {
+            k.Aktionen[i] = (byte)(p.Schaden > 0 ? Aktion.AlarmAngriff : Aktion.AlarmFlucht);
             if (p.Schaden > 0)
             {
                 Laufen(ctx, k, i, feind.X, feind.Y, weg: false, sprint: true, jetzt);
@@ -757,21 +779,29 @@ public static partial class Module
         var bedrohung = NaechstesZiel(k, i, p.BedrohungMaske, p.FliehtVorSpielern, p.Wahrnehmungsradius);
         if (bedrohung.Gefunden)
         {
+            k.Aktionen[i] = (byte)Aktion.Flucht;
             Laufen(ctx, k, i, bedrohung.X, bedrohung.Y, weg: true, sprint: true, jetzt);
             return;
         }
 
-        if (FeindlicheSpielerAngreifen(ctx, k, i, jetzt)) return;
-        if (SippenArbeit(ctx, k, i, jetzt, hungrig)) return;
+        if (FeindlicheSpielerAngreifen(ctx, k, i, jetzt)) { k.Aktionen[i] = (byte)Aktion.SpielerBekaempfen; return; }
+        if (SippenArbeit(ctx, k, i, jetzt, hungrig)) { k.Aktionen[i] = (byte)Aktion.Sippenarbeit; return; }
         if (hungrig && k.Npcs[i].Art == (byte)NpcArt.Raeuber && RaeuberPluendern(ctx, k, i, jetzt, p.Wahrnehmungsradius + 4))
+        {
+            k.Aktionen[i] = (byte)Aktion.Pluendern;
             return;
+        }
 
         if (hungrig && p.BeuteMaske != 0 && (p.Ernaehrung == Ernaehrung.Fleisch || p.Ernaehrung == Ernaehrung.Alles))
         {
             var beute = NaechstesZiel(k, i, p.BeuteMaske, p.GreiftSpielerAn, p.Wahrnehmungsradius);
             if (beute.Gefunden)
             {
+                k.Aktionen[i] = (byte)Aktion.Jagd;
+                var vorher = k.Npcs[i];
+                var ausdauerVorher = AusdauerJetzt(p, k.Zustand[i], jetzt, out _);
                 Laufen(ctx, k, i, beute.X, beute.Y, weg: false, sprint: true, jetzt);
+                JagdZaehlen(k, i, Cheb(vorher.PosX, vorher.PosY, beute.X, beute.Y), vorher.PosX, vorher.PosY, beute.NpcIndex, ausdauerVorher);
                 ZielAngreifenWennNah(ctx, k, i, beute, jetzt);
                 return;
             }
@@ -779,10 +809,14 @@ public static partial class Module
 
         if (hungrig && (p.Ernaehrung == Ernaehrung.Pflanzen || p.Ernaehrung == Ernaehrung.Alles))
         {
-            if (KraeuterFressen(ctx, k, i, jetzt)) return;
+            if (KraeuterFressen(ctx, k, i, jetzt)) { k.Aktionen[i] = (byte)Aktion.Fressen; return; }
             if (FutterSuchen(ctx, k, i, out int fx, out int fy))
             {
-                Laufen(ctx, k, i, fx, fy, weg: false, sprint: false, jetzt);
+                k.Aktionen[i] = (byte)Aktion.FutterSuche;
+                // Gefressen wird nur auf der eigenen Kachel - also drauftreten. Ohne betreten
+                // blieben Pflanzenfresser neben dem Futter stehen und verhungerten (Langzeittest:
+                // Einsiedler/Kranich-Feen ausgestorben, 700 Hasen am Limit verhungernd neben vollem Wald).
+                Laufen(ctx, k, i, fx, fy, weg: false, sprint: false, jetzt, betreten: true);
                 return;
             }
         }
@@ -790,7 +824,7 @@ public static partial class Module
         // Hungrig, aber nichts in Sicht: gezielt auf Streifzug gehen statt nur gelegentlich zu
         // wandern - sonst finden Jäger ihre Beute kaum (Langzeittest: Wölfe verhungerten).
         // In Gruppen streift nur der Gründer, der Rest folgt über den Zusammenhalt.
-        if (hungrig && p.WandertBeiLeerlauf && Streifzug(ctx, k, i, jetzt)) return;
+        if (hungrig && p.WandertBeiLeerlauf && Streifzug(ctx, k, i, jetzt)) { k.Aktionen[i] = (byte)Aktion.Streifzug; return; }
 
         // Zusammenhalt: zu weit vom Gruppenmittelpunkt entfernt -> zurück zur Gruppe.
         var gid = k.Zustand[i].GruppeId;
@@ -799,6 +833,7 @@ public static partial class Module
             var n = k.Npcs[i];
             if (Cheb(n.PosX, n.PosY, gruppe.MitteX, gruppe.MitteY) > GRUPPEN_RADIUS)
             {
+                k.Aktionen[i] = (byte)Aktion.Zusammenhalt;
                 Laufen(ctx, k, i, gruppe.MitteX, gruppe.MitteY, weg: false, sprint: false, jetzt);
                 return;
             }
@@ -809,6 +844,7 @@ public static partial class Module
             var spieler = NaechstesZiel(k, i, 0, true, p.Wahrnehmungsradius);
             if (spieler.Gefunden)
             {
+                k.Aktionen[i] = (byte)Aktion.SpielerAnnaehern;
                 Laufen(ctx, k, i, spieler.X, spieler.Y, weg: false, sprint: false, jetzt);
                 if (p.GreiftSpielerAn) ZielAngreifenWennNah(ctx, k, i, spieler, jetzt);
                 return;
@@ -819,7 +855,10 @@ public static partial class Module
         {
             var n = k.Npcs[i];
             if (ZufaelligerSchritt(ctx, k.Biome, n.PosX, n.PosY, out short wx, out short wy))
+            {
+                k.Aktionen[i] = (byte)Aktion.Wandern;
                 Bewegen(k, i, wx, wy);
+            }
         }
     }
 
@@ -958,9 +997,15 @@ public static partial class Module
     // neues Fenster. Pausen setzen das Fenster bewusst NICHT zurück - sonst hielte sich Beute,
     // die am Rand der Wahrnehmung pendelt, ewig frisch (so verhungerten im ersten Langzeittest
     // alle Raubtiere). So können Jagden gelingen (Beute erschöpft zuerst) oder scheitern.
-    private static void Laufen(ReducerContext ctx, KartenZustand k, int i, int zx, int zy, bool weg, bool sprint, long jetzt)
+    // betreten: auf die Zielkachel selbst treten (Futter liegt auf der Kachel) statt davor stehen
+    // zu bleiben (Beute, Gebäude, Spieler).
+    private static void Laufen(ReducerContext ctx, KartenZustand k, int i, int zx, int zy, bool weg, bool sprint, long jetzt,
+        bool betreten = false)
     {
         var p = NPC_VERHALTEN[k.Npcs[i].Art];
+        k.AktZielGesetzt[i] = true;
+        k.AktZielX[i] = (short)zx;
+        k.AktZielY[i] = (short)zy;
         int schritte = 1;
         if (sprint && p.SprintSchritte > 1)
         {
@@ -982,7 +1027,8 @@ public static partial class Module
         for (int s = 0; s < schritte; s++)
         {
             var n = k.Npcs[i];
-            if (!weg && Cheb(n.PosX, n.PosY, zx, zy) <= 1) break; // schon dran - nicht aufs Ziel treten
+            int abstand = Cheb(n.PosX, n.PosY, zx, zy);
+            if (!weg && abstand <= (betreten ? 0 : 1)) break; // schon dran - nicht aufs Ziel treten
             if (!SchrittRichtung(k.Biome, n.PosX, n.PosY, zx, zy, weg, out short nx, out short ny)) break;
             Bewegen(k, i, nx, ny);
         }
@@ -1067,9 +1113,6 @@ public static partial class Module
         }
     }
 
-    // Nur für das Bestands-Log im OekoTick (keine Spiellogik): gerissene NPCs seit dem letzten Log.
-    private static int GERISSEN;
-
     private static void NpcGreiftNpcAn(ReducerContext ctx, KartenZustand k, int angreifer, int opfer, long jetzt)
     {
         var pa = NPC_VERHALTEN[k.Npcs[angreifer].Art];
@@ -1078,14 +1121,15 @@ public static partial class Module
         if (hp <= 0)
         {
             bool istBeute = (pa.BeuteMaske & (1 << k.Npcs[opfer].Art)) != 0;
+            Zaehlen(Zaehler(k.MapId).Gerissen, k.Npcs[opfer].Art);
             NpcSterben(ctx, k, opfer);
             if (istBeute) // Verteidigungs-Kills machen nicht satt
             {
+                if (k.Npcs[angreifer].Art < NPC_ARTEN) Verhalten(k.MapId).Risse[k.Npcs[angreifer].Art]++;
                 k.Zustand[angreifer].LetzteMahlzeitUs = jetzt;
                 k.ZustandGeaendert[angreifer] = true;
                 BeuteTeilen(k, angreifer, jetzt);
             }
-            GERISSEN++;
         }
         else
         {
@@ -1202,7 +1246,7 @@ public static partial class Module
         var k = KarteLaden(ctx, mapId, jetzt);
         if (k == null) return;
         int n = k.Npcs.Length;
-        int verhungert = 0, altersschwach = 0, geboren = 0;
+        var zaehler = Zaehler(mapId);
 
         // Tod durch Hunger oder Alter.
         for (int i = 0; i < n; i++)
@@ -1211,14 +1255,14 @@ public static partial class Module
             var z = k.Zustand[i];
             if (p.VerhungertNachS > 0 && jetzt - z.LetzteMahlzeitUs > p.VerhungertNachS * US_PRO_S)
             {
+                Zaehlen(zaehler.Verhungert, k.Npcs[i].Art);
                 NpcSterben(ctx, k, i);
-                verhungert++;
             }
             else if (p.LebensdauerS > 0 && jetzt - z.GeburtUs > p.LebensdauerS * US_PRO_S
                      && ctx.Rng.NextDouble() < ALTERSTOD_CHANCE)
             {
+                Zaehlen(zaehler.Altersschwach, k.Npcs[i].Art);
                 NpcSterben(ctx, k, i);
-                altersschwach++;
             }
         }
 
@@ -1267,7 +1311,7 @@ public static partial class Module
                 if (!abspalten && gid != 0 && k.Gruppen.TryGetValue(gid, out var gw)) gw.Anzahl++;
                 k.ArtAnzahl[npc.Art]++;
                 k.Lebend++;
-                geboren++;
+                Zaehlen(zaehler.Geboren, npc.Art);
             }
             k.Zustand[i].LetzteFortpflanzungUs = jetzt;
             k.Zustand[partner].LetzteFortpflanzungUs = jetzt;
@@ -1277,14 +1321,8 @@ public static partial class Module
 
         ZustandSpeichern(ctx, k);
 
-        // Etwa jede Minute den Bestand loggen (Langzeitbeobachtung des Gleichgewichts).
-        if ((jetzt / US_PRO_S) % 60 < 5)
-        {
-            Log.Info($"Oeko Karte {mapId}: {k.Lebend} NPCs [{string.Join(",", k.ArtAnzahl)}], " +
-                     $"+{geboren} geboren, -{verhungert} verhungert, -{altersschwach} Alter, " +
-                     $"{GERISSEN} gerissen seit letztem Log, {k.Siedlungen.Count} Siedlungen, {k.Gebaeude.Count} Gebäude");
-            GERISSEN = 0;
-        }
+        // Einmal pro angebrochener Minute Bestand loggen und in OekoVerlauf schreiben.
+        if (NeueVerlaufsMinute(k.MapId, jetzt)) VerlaufSchreiben(ctx, k, jetzt);
     }
 
     private static void SpielerRegenerieren(ReducerContext ctx)
@@ -1379,6 +1417,7 @@ public static partial class Module
         if (neuesHp <= 0)
         {
             NpcEntfernen(ctx, npcId);
+            Zaehlen(Zaehler(n.MapId).DurchSpieler, n.Art);
             Log.Info($"NPC {n.Art} (#{n.NpcId}) wurde besiegt.");
             return;
         }

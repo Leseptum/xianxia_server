@@ -305,7 +305,7 @@ public static partial class Module
                 if (g.Fortschritt >= 100)
                 {
                     AufgabeSetzen(k, i, Aufgabe.Keine, 0, 0);
-                    Log.Info($"{si.Zeile.Name}: {(GebaeudeTyp)g.Typ} fertig bei ({g.X}, {g.Y}).");
+                    Log.Info($"Karte {k.MapId}: {si.Zeile.Name}: {(GebaeudeTyp)g.Typ} fertig bei ({g.X}, {g.Y}).");
                 }
                 return true;
         }
@@ -443,7 +443,7 @@ public static partial class Module
             k.ZustandGeaendert[j] = true;
             break;
         }
-        Log.Info($"Räuber #{n.NpcId} plündert {ziel.Zeile.Name} (-{beute} Nahrung).");
+        Log.Info($"Karte {k.MapId}: Räuber #{n.NpcId} plündert {ziel.Zeile.Name} (-{beute} Nahrung).");
         return true;
     }
 
@@ -485,7 +485,7 @@ public static partial class Module
             foreach (var id in gebaeude) ctx.Db.Gebaeude.GebaeudeId.Delete(id);
             ctx.Db.Siedlung.SiedlungId.Delete(sippe.SiedlungId);
             if (k.Siedlungen.TryGetValue(sippe.SiedlungId, out var si))
-                Log.Info($"{si.Zeile.Name} ist verlassen.");
+                Log.Info($"Karte {k.MapId}: {si.Zeile.Name} ist verlassen.");
             k.Siedlungen.Remove(sippe.SiedlungId);
         }
         ctx.Db.Sippe.SippeId.Delete(sippeId);
@@ -533,7 +533,7 @@ public static partial class Module
         ctx.Db.Sippe.SippeId.Update(sippe);
         k.Sippen[sippe.SippeId] = sippe;
         k.Siedlungen[siedlung.SiedlungId] = new SiedlungInfo { Zeile = siedlung, Mitglieder = anzahl };
-        Log.Info($"{sippe.Name} gründet {siedlung.Name} bei ({cx}, {cy}).");
+        Log.Info($"Karte {k.MapId}: {sippe.Name} gründet {siedlung.Name} bei ({cx}, {cy}).");
     }
 
     // Höchstens eine Baustelle pro Siedlung. Reihenfolge: Lager, Hütte (wenn bald voll), Feld.
@@ -608,7 +608,7 @@ public static partial class Module
         k.Sippen[neu.SippeId] = neu;
         k.SippenMitglieder[neu.SippeId] = mitglieder.Count;
         k.SippenMitglieder[si.Zeile.SippeId] = k.SippenMitglieder.GetValueOrDefault(si.Zeile.SippeId) - mitglieder.Count;
-        Log.Info($"{mitglieder.Count} Mitglieder verlassen {si.Zeile.Name} als {neu.Name} Richtung ({zx}, {zy}).");
+        Log.Info($"Karte {k.MapId}: {mitglieder.Count} Mitglieder verlassen {si.Zeile.Name} als {neu.Name} Richtung ({zx}, {zy}).");
     }
 
     // Fortpflanzung in einer Siedlung: nur mit freiem Wohnraum, kostet Nahrung aus dem Lager.

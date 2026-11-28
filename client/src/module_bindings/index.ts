@@ -41,8 +41,10 @@ import EditTileReducer from "./edit_tile_reducer";
 import KarteAlsStandardSetzenReducer from "./karte_als_standard_setzen_reducer";
 import KarteErstellenReducer from "./karte_erstellen_reducer";
 import LoginReducer from "./login_reducer";
+import NpcBeobachtenReducer from "./npc_beobachten_reducer";
 import NpcErstellenReducer from "./npc_erstellen_reducer";
 import NpcLoeschenReducer from "./npc_loeschen_reducer";
+import NpcProfileAbgleichenReducer from "./npc_profile_abgleichen_reducer";
 import NpcsMassenSpawnenReducer from "./npcs_massen_spawnen_reducer";
 import NpcVerschiebenReducer from "./npc_verschieben_reducer";
 import QiSammelnReducer from "./qi_sammeln_reducer";
@@ -60,8 +62,11 @@ import EditorSessionRow from "./editor_session_table";
 import GebaeudeRow from "./gebaeude_table";
 import LoginAttemptRow from "./login_attempt_table";
 import NpcRow from "./npc_table";
+import NpcEinblickRow from "./npc_einblick_table";
+import NpcProfilRow from "./npc_profil_table";
 import NpcTickTimerRow from "./npc_tick_timer_table";
 import OekoTickTimerRow from "./oeko_tick_timer_table";
+import OekoVerlaufRow from "./oeko_verlauf_table";
 import PlayerRow from "./player_table";
 import RufRow from "./ruf_table";
 import SiedlungRow from "./siedlung_table";
@@ -128,6 +133,28 @@ const tablesSchema = __schema({
       { name: 'npc_npc_id_key', constraint: 'unique', columns: ['npcId'] },
     ],
   }, NpcRow),
+  npcEinblick: __table({
+    name: 'npc_einblick',
+    indexes: [
+      { accessor: 'Beobachter', name: 'npc_einblick_beobachter_idx_btree', algorithm: 'btree', columns: [
+        'beobachter',
+      ] },
+    ],
+    constraints: [
+      { name: 'npc_einblick_beobachter_key', constraint: 'unique', columns: ['beobachter'] },
+    ],
+  }, NpcEinblickRow),
+  npcProfil: __table({
+    name: 'npc_profil',
+    indexes: [
+      { accessor: 'Art', name: 'npc_profil_art_idx_btree', algorithm: 'btree', columns: [
+        'art',
+      ] },
+    ],
+    constraints: [
+      { name: 'npc_profil_art_key', constraint: 'unique', columns: ['art'] },
+    ],
+  }, NpcProfilRow),
   npcTickTimer: __table({
     name: 'npc_tick_timer',
     indexes: [
@@ -150,6 +177,20 @@ const tablesSchema = __schema({
       { name: 'oeko_tick_timer_scheduled_id_key', constraint: 'unique', columns: ['scheduledId'] },
     ],
   }, OekoTickTimerRow),
+  oekoVerlauf: __table({
+    name: 'oeko_verlauf',
+    indexes: [
+      { accessor: 'Id', name: 'oeko_verlauf_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+      { accessor: 'MapId', name: 'oeko_verlauf_map_id_idx_btree', algorithm: 'btree', columns: [
+        'mapId',
+      ] },
+    ],
+    constraints: [
+      { name: 'oeko_verlauf_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, OekoVerlaufRow),
   player: __table({
     name: 'player',
     indexes: [
@@ -253,8 +294,10 @@ const reducersSchema = __reducers(
   __reducerSchema("karte_als_standard_setzen", KarteAlsStandardSetzenReducer),
   __reducerSchema("karte_erstellen", KarteErstellenReducer),
   __reducerSchema("login", LoginReducer),
+  __reducerSchema("npc_beobachten", NpcBeobachtenReducer),
   __reducerSchema("npc_erstellen", NpcErstellenReducer),
   __reducerSchema("npc_loeschen", NpcLoeschenReducer),
+  __reducerSchema("npc_profile_abgleichen", NpcProfileAbgleichenReducer),
   __reducerSchema("npcs_massen_spawnen", NpcsMassenSpawnenReducer),
   __reducerSchema("npc_verschieben", NpcVerschiebenReducer),
   __reducerSchema("qi_sammeln", QiSammelnReducer),
@@ -280,10 +323,16 @@ type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "ta
     readonly "LoginAttempt": Omit<typeof tablesSchema.schemaType.tables["loginAttempt"], "accessorName"> & { readonly accessorName: "LoginAttempt" };
     /** @deprecated Use `npc` instead. This alias will be removed in the next major version. */
     readonly "Npc": Omit<typeof tablesSchema.schemaType.tables["npc"], "accessorName"> & { readonly accessorName: "Npc" };
+    /** @deprecated Use `npcEinblick` instead. This alias will be removed in the next major version. */
+    readonly "NpcEinblick": Omit<typeof tablesSchema.schemaType.tables["npcEinblick"], "accessorName"> & { readonly accessorName: "NpcEinblick" };
+    /** @deprecated Use `npcProfil` instead. This alias will be removed in the next major version. */
+    readonly "NpcProfil": Omit<typeof tablesSchema.schemaType.tables["npcProfil"], "accessorName"> & { readonly accessorName: "NpcProfil" };
     /** @deprecated Use `npcTickTimer` instead. This alias will be removed in the next major version. */
     readonly "NpcTickTimer": Omit<typeof tablesSchema.schemaType.tables["npcTickTimer"], "accessorName"> & { readonly accessorName: "NpcTickTimer" };
     /** @deprecated Use `oekoTickTimer` instead. This alias will be removed in the next major version. */
     readonly "OekoTickTimer": Omit<typeof tablesSchema.schemaType.tables["oekoTickTimer"], "accessorName"> & { readonly accessorName: "OekoTickTimer" };
+    /** @deprecated Use `oekoVerlauf` instead. This alias will be removed in the next major version. */
+    readonly "OekoVerlauf": Omit<typeof tablesSchema.schemaType.tables["oekoVerlauf"], "accessorName"> & { readonly accessorName: "OekoVerlauf" };
     /** @deprecated Use `player` instead. This alias will be removed in the next major version. */
     readonly "Player": Omit<typeof tablesSchema.schemaType.tables["player"], "accessorName"> & { readonly accessorName: "Player" };
     /** @deprecated Use `ruf` instead. This alias will be removed in the next major version. */
@@ -320,8 +369,11 @@ const tableAccessorAliases = {
   "Gebaeude": "gebaeude",
   "LoginAttempt": "loginAttempt",
   "Npc": "npc",
+  "NpcEinblick": "npcEinblick",
+  "NpcProfil": "npcProfil",
   "NpcTickTimer": "npcTickTimer",
   "OekoTickTimer": "oekoTickTimer",
+  "OekoVerlauf": "oekoVerlauf",
   "Player": "player",
   "Ruf": "ruf",
   "Siedlung": "siedlung",
@@ -357,10 +409,16 @@ export type DbView = __DbViewBase & {
   readonly "LoginAttempt": __DbViewBase["loginAttempt"];
   /** @deprecated Use `npc` instead. This alias will be removed in the next major version. */
   readonly "Npc": __DbViewBase["npc"];
+  /** @deprecated Use `npcEinblick` instead. This alias will be removed in the next major version. */
+  readonly "NpcEinblick": __DbViewBase["npcEinblick"];
+  /** @deprecated Use `npcProfil` instead. This alias will be removed in the next major version. */
+  readonly "NpcProfil": __DbViewBase["npcProfil"];
   /** @deprecated Use `npcTickTimer` instead. This alias will be removed in the next major version. */
   readonly "NpcTickTimer": __DbViewBase["npcTickTimer"];
   /** @deprecated Use `oekoTickTimer` instead. This alias will be removed in the next major version. */
   readonly "OekoTickTimer": __DbViewBase["oekoTickTimer"];
+  /** @deprecated Use `oekoVerlauf` instead. This alias will be removed in the next major version. */
+  readonly "OekoVerlauf": __DbViewBase["oekoVerlauf"];
   /** @deprecated Use `player` instead. This alias will be removed in the next major version. */
   readonly "Player": __DbViewBase["player"];
   /** @deprecated Use `ruf` instead. This alias will be removed in the next major version. */
@@ -387,10 +445,16 @@ export type Tables = __TablesBase & {
   readonly "LoginAttempt": __TablesBase["loginAttempt"];
   /** @deprecated Use `npc` instead. This alias will be removed in the next major version. */
   readonly "Npc": __TablesBase["npc"];
+  /** @deprecated Use `npcEinblick` instead. This alias will be removed in the next major version. */
+  readonly "NpcEinblick": __TablesBase["npcEinblick"];
+  /** @deprecated Use `npcProfil` instead. This alias will be removed in the next major version. */
+  readonly "NpcProfil": __TablesBase["npcProfil"];
   /** @deprecated Use `npcTickTimer` instead. This alias will be removed in the next major version. */
   readonly "NpcTickTimer": __TablesBase["npcTickTimer"];
   /** @deprecated Use `oekoTickTimer` instead. This alias will be removed in the next major version. */
   readonly "OekoTickTimer": __TablesBase["oekoTickTimer"];
+  /** @deprecated Use `oekoVerlauf` instead. This alias will be removed in the next major version. */
+  readonly "OekoVerlauf": __TablesBase["oekoVerlauf"];
   /** @deprecated Use `player` instead. This alias will be removed in the next major version. */
   readonly "Player": __TablesBase["player"];
   /** @deprecated Use `ruf` instead. This alias will be removed in the next major version. */

@@ -26,6 +26,7 @@
   <div id="editor-screen" class="hidden">
     <div id="editor-canvas-wrap">
       <canvas id="editor-canvas"></canvas>
+      <div id="hover-tip" class="hidden"></div>
       <div id="zoom-controls">
         <button type="button" id="zoom-out-button" aria-label="Rauszoomen">−</button>
         <button type="button" id="zoom-in-button" aria-label="Reinzoomen">+</button>
@@ -49,12 +50,39 @@
       </details>
 
       <div id="tool-tabs">
-        <button type="button" class="tool-tab selected" data-tool="terrain">Terrain</button>
+        <button type="button" class="tool-tab selected" data-tool="info">Info</button>
+        <button type="button" class="tool-tab" data-tool="terrain">Terrain</button>
         <button type="button" class="tool-tab" data-tool="npc">NPC</button>
         <button type="button" class="tool-tab" data-tool="player">Spieler</button>
       </div>
 
-      <div id="terrain-panel">
+      <div id="info-panel">
+        <h2>Auswahl</h2>
+        <div id="auswahl-info" class="info-block">Nichts ausgewählt.</div>
+        <label class="check-label"><input type="checkbox" id="follow-checkbox" disabled /> Kamera folgt der Auswahl</label>
+
+        <h2>Bestand <span id="bestand-summe" class="h2-zusatz"></span></h2>
+        <label>Zeitraum
+          <select id="verlauf-fenster">
+            <option value="1">letzte Minute</option>
+            <option value="10" selected>10 min</option>
+            <option value="60">1 h</option>
+            <option value="720">12 h</option>
+          </select>
+        </label>
+        <table id="bestand-tabelle" class="info-table"></table>
+        <p id="verlauf-stand" class="editor-hint"></p>
+
+        <h2>Siedlungen <span id="siedlungen-summe" class="h2-zusatz"></span></h2>
+        <table id="siedlungen-tabelle" class="info-table"></table>
+
+        <h2>Verhalten der Arten</h2>
+        <div id="profile-liste"></div>
+
+        <p class="editor-hint">Maus über NPC/Spieler zeigt ihn an, Linksklick wählt aus, rechte Maustaste gedrückt halten verschiebt die Kamera, Mausrad zoomt.</p>
+      </div>
+
+      <div id="terrain-panel" class="hidden">
         <h2>Biom</h2>
         <div id="biom-palette"></div>
 
@@ -64,7 +92,7 @@
         <label>Holz <input type="number" id="brush-holz" min="0" max="255" value="0" /></label>
         <label>Erz <input type="number" id="brush-erz" min="0" max="255" value="0" /></label>
 
-        <p class="editor-hint">Klicken/Ziehen auf der Karte malt mit dem aktuellen Pinsel.</p>
+        <p class="editor-hint">Linksklick/Ziehen malt mit dem aktuellen Pinsel. Rechte Maustaste gedrückt halten verschiebt die Kamera.</p>
       </div>
 
       <div id="npc-panel" class="hidden">
@@ -72,14 +100,14 @@
         <div id="npc-palette"></div>
         <p id="npc-selected-info">Kein NPC ausgewählt.</p>
         <button type="button" id="npc-delete-button" disabled>NPC löschen</button>
-        <p class="editor-hint">Klick auf leere Kachel platziert einen NPC, Klick auf einen bestehenden wählt ihn aus (dann ziehen zum Verschieben).</p>
+        <p class="editor-hint">Linksklick auf leere Kachel platziert einen NPC, Linksklick auf einen bestehenden wählt ihn aus (dann ziehen zum Verschieben). Details zum ausgewählten NPC im Info-Tab.</p>
       </div>
 
       <div id="player-panel" class="hidden">
         <h2>Spieler</h2>
         <p id="player-selected-info">Kein Spieler ausgewählt.</p>
         <button type="button" id="player-delete-button" disabled>Spieler löschen</button>
-        <p class="editor-hint">Klick auf einen Spieler wählt ihn aus (dann ziehen zum Verschieben).</p>
+        <p class="editor-hint">Linksklick auf einen Spieler wählt ihn aus (dann ziehen zum Verschieben).</p>
       </div>
 
       <p id="error-banner" class="hidden"></p>

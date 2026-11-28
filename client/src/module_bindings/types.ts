@@ -65,6 +65,63 @@ export const Npc = __t.object("Npc", {
 });
 export type Npc = __Infer<typeof Npc>;
 
+export const NpcEinblick = __t.object("NpcEinblick", {
+  beobachter: __t.identity(),
+  npcId: __t.u64(),
+  mapId: __t.u32(),
+  aktion: __t.u8(),
+  hatZiel: __t.bool(),
+  zielX: __t.i16(),
+  zielY: __t.i16(),
+  hungrig: __t.bool(),
+  sattSeitS: __t.i32(),
+  alterS: __t.i32(),
+  erwachsen: __t.bool(),
+  ausdauer: __t.u8(),
+  ausdauerRestS: __t.i32(),
+  gruppeId: __t.u64(),
+  gruppenGroesse: __t.i32(),
+  feindNpcId: __t.u64(),
+  feindSpielerId: __t.u64(),
+  alarmRestS: __t.i32(),
+  aufgabe: __t.u8(),
+  aufgabeZielX: __t.i16(),
+  aufgabeZielY: __t.i16(),
+  fortpflanzungInS: __t.i32(),
+  standUs: __t.i64(),
+});
+export type NpcEinblick = __Infer<typeof NpcEinblick>;
+
+export const NpcProfil = __t.object("NpcProfil", {
+  art: __t.u8(),
+  wandertBeiLeerlauf: __t.bool(),
+  wanderChance: __t.f32(),
+  wahrnehmungsradius: __t.u8(),
+  beuteMaske: __t.u16(),
+  bedrohungMaske: __t.u16(),
+  fliehtVorSpielern: __t.bool(),
+  naehertSichSpielern: __t.bool(),
+  ernaehrung: __t.u8(),
+  sprintSchritte: __t.u8(),
+  sprintDauerS: __t.i32(),
+  erholungS: __t.i32(),
+  schaden: __t.u16(),
+  hpMaximum: __t.u16(),
+  masse: __t.f32(),
+  spawnGewicht: __t.f32(),
+  hungrigNachS: __t.i32(),
+  verhungertNachS: __t.i32(),
+  lebensdauerS: __t.i32(),
+  erwachsenAbS: __t.i32(),
+  reproCooldownS: __t.i32(),
+  wurfgroesse: __t.u8(),
+  maxProKarte: __t.i32(),
+  gruppeMin: __t.u8(),
+  gruppeMax: __t.u8(),
+  greiftSpielerAn: __t.bool(),
+});
+export type NpcProfil = __Infer<typeof NpcProfil>;
+
 export const NpcTickTimer = __t.object("NpcTickTimer", {
   scheduledId: __t.u64(),
   scheduledAt: __t.scheduleAt(),
@@ -93,6 +150,21 @@ export const OekoTickTimer = __t.object("OekoTickTimer", {
   scheduledAt: __t.scheduleAt(),
 });
 export type OekoTickTimer = __Infer<typeof OekoTickTimer>;
+
+export const OekoVerlauf = __t.object("OekoVerlauf", {
+  id: __t.u64(),
+  mapId: __t.u32(),
+  zeitUs: __t.i64(),
+  bestand: __t.array(__t.i32()),
+  geboren: __t.array(__t.i32()),
+  verhungert: __t.array(__t.i32()),
+  altersschwach: __t.array(__t.i32()),
+  gerissen: __t.array(__t.i32()),
+  durchSpieler: __t.array(__t.i32()),
+  siedlungen: __t.i32(),
+  gebaeude: __t.i32(),
+});
+export type OekoVerlauf = __Infer<typeof OekoVerlauf>;
 
 export const Player = __t.object("Player", {
   playerId: __t.u64(),

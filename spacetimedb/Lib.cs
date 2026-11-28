@@ -175,6 +175,7 @@ public static partial class Module
     [SpacetimeDB.Reducer(ReducerKind.ClientDisconnected)]
     public static void ClientGetrennt(ReducerContext ctx)
     {
+        ctx.Db.NpcEinblick.Beobachter.Delete(ctx.Sender); // Editor-Beobachtung endet mit der Verbindung
         var session = ctx.Db.PlayerSession.Identity.Find(ctx.Sender);
         if (session == null) return;
         var player = ctx.Db.Player.PlayerId.Find(session.Value.PlayerId);
