@@ -98,6 +98,11 @@
       <div id="npc-panel" class="hidden">
         <h2>NPC-Art</h2>
         <div id="npc-palette"></div>
+        <p class="editor-hint">Farbe = Art, Form = Kategorie: ● Tiere, ■ Menschen, ◆ Fabelwesen, ▲ Spieler.</p>
+        <label class="npc-anzahl">Anzahl pro Klick
+          <input type="number" id="npc-anzahl-input" min="1" max="12" value="1" />
+        </label>
+        <p class="editor-hint">Ab 2 werden Herdenarten (Hase, Wolf, Wanderer, Räuber, Kranich-Fee) als eine Gruppe gesetzt (Rudel/Herde, Wanderer als neue Sippe), Einzelgänger nebeneinander.</p>
         <p id="npc-selected-info">Kein NPC ausgewählt.</p>
         <button type="button" id="npc-delete-button" disabled>NPC löschen</button>
         <p class="editor-hint">Linksklick auf leere Kachel platziert einen NPC, Linksklick auf einen bestehenden wählt ihn aus (dann ziehen zum Verschieben). Details zum ausgewählten NPC im Info-Tab.</p>

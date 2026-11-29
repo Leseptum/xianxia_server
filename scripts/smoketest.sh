@@ -234,7 +234,7 @@ fi
 echo "=== 6. npc_tick (scheduled reducer) actually moves NPCs ==="
 before="$(spacetime sql "${SERVER_ARGS[@]}" "$DB" --format json "SELECT npc_id, pos_x, pos_y FROM npc" 2>/dev/null | jq -c '.[0].rows | sort')"
 if [[ -n "$before" ]] && [[ "$before" != "[]" ]]; then
-  sleep 2 # > NPC_TICK_INTERVALL (1s in Npcs.cs)
+  sleep 2 # > ein NpcTick (1 s / Zeitraffer)
   after="$(spacetime sql "${SERVER_ARGS[@]}" "$DB" --format json "SELECT npc_id, pos_x, pos_y FROM npc" 2>/dev/null | jq -c '.[0].rows | sort')"
   if [[ "$before" != "$after" ]]; then
     ok "at least one NPC position changed after waiting past one tick interval"
@@ -255,13 +255,15 @@ else
   bad "expected full HP and online=false, got $row"
 fi
 
-echo "=== 7. both NPC timers are scheduled (npc_tick 1s, oeko_tick 5s) ==="
+echo "=== 7. both NPC timers are scheduled (npc_tick 1s / Zeitraffer, oeko_tick 5s) ==="
 npc_timer="$(spacetime sql "${SERVER_ARGS[@]}" "$DB" --format json "SELECT scheduled_at FROM npc_tick_timer" 2>/dev/null | jq -c '.[0].rows')"
 oeko_timer="$(spacetime sql "${SERVER_ARGS[@]}" "$DB" --format json "SELECT scheduled_at FROM oeko_tick_timer" 2>/dev/null | jq -c '.[0].rows')"
-if [[ "$npc_timer" == *"1000000"* ]] && [[ "$oeko_timer" == *"5000000"* ]]; then
-  ok "npc_tick_timer = 1s, oeko_tick_timer = 5s"
+faktor="$(spacetime sql "${SERVER_ARGS[@]}" "$DB" --format json "SELECT faktor FROM sim_uhr" 2>/dev/null | jq -r '.[0].rows[0][0] // empty')"
+soll_us=$(( 1000000 / ${faktor:-1} ))
+if [[ -n "$faktor" ]] && [[ "$npc_timer" == *"$soll_us"* ]] && [[ "$oeko_timer" == *"5000000"* ]]; then
+  ok "npc_tick_timer = 1s/$faktor (Zeitraffer), oeko_tick_timer = 5s"
 else
-  bad "unexpected timer rows: npc_tick_timer=$npc_timer oeko_tick_timer=$oeko_timer"
+  bad "unexpected timer rows: npc_tick_timer=$npc_timer oeko_tick_timer=$oeko_timer sim_uhr.faktor=$faktor"
 fi
 
 echo

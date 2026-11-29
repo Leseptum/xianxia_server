@@ -9,8 +9,15 @@ import type {
 import { connect } from "./connection";
 import { sha256Hex } from "./sha256";
 import { loadWorld, biomColorCss, BIOM, type WorldGrid, type Tile } from "./world";
-import { NPC_ART_NAMES, NPC_KATEGORIE_NAMEN, NPC_KATEGORIE_FARBEN, NPC_KATEGORIE_ARTEN } from "./npc";
+import { NPC_ART_NAMES, NPC_KATEGORIE_NAMEN, NPC_KATEGORIE_ARTEN } from "./npc";
 import {
+  NPC_ART_FARBEN,
+  NPC_FORMEN,
+  SPIELER_FARBE,
+  SPIELER_FORM,
+  kontrast,
+  npcFarbe,
+  type Form,
   AKTION_NAMEN,
   AUFGABE_NAMEN,
   AUSDAUER_NAMEN,
@@ -147,7 +154,9 @@ function buildNpcPalette(): void {
       button.type = "button";
       button.className = "npc-swatch";
       button.textContent = NPC_ART_NAMES[art];
-      button.style.background = NPC_KATEGORIE_FARBEN[kategorie];
+      button.style.background = NPC_ART_FARBEN[art];
+      button.style.color = kontrast(NPC_ART_FARBEN[art]);
+      button.title = `${NPC_KATEGORIE_NAMEN[kategorie]} (${FORM_NAMEN[NPC_FORMEN[kategorie]]})`;
       if (kategorie === npcBrush.kategorie && art === npcBrush.art) button.classList.add("selected");
       button.addEventListener("click", () => {
         npcBrush = { kategorie, art };
@@ -250,6 +259,8 @@ async function selectMap(mapId: number): Promise<void> {
 
   canvas!.width = worldGrid.breite * scale;
   canvas!.height = worldGrid.hoehe * scale;
+  updateCanvasRand();
+  centerOn(worldGrid.breite / 2, worldGrid.hoehe / 2);
   setStatus(`Karte geladen (${worldGrid.breite}x${worldGrid.hoehe}).`);
   refreshMapList();
   renderProfiles();
@@ -318,21 +329,38 @@ function setScale(newScale: number, anker?: { clientX: number; clientY: number }
   const rect = canvasWrap.getBoundingClientRect();
   const ax = anker ? anker.clientX - rect.left : canvasWrap.clientWidth / 2;
   const ay = anker ? anker.clientY - rect.top : canvasWrap.clientHeight / 2;
-  const weltX = (canvasWrap.scrollLeft + ax) / scale;
-  const weltY = (canvasWrap.scrollTop + ay) / scale;
+  const weltX = (canvasWrap.scrollLeft + ax - canvas.offsetLeft) / scale;
+  const weltY = (canvasWrap.scrollTop + ay - canvas.offsetTop) / scale;
 
   scale = neu;
   canvas.width = worldGrid.breite * scale;
   canvas.height = worldGrid.hoehe * scale;
-  canvasWrap.scrollLeft = weltX * scale - ax;
-  canvasWrap.scrollTop = weltY * scale - ay;
+  canvasWrap.scrollLeft = weltX * scale - ax + canvas.offsetLeft;
+  canvasWrap.scrollTop = weltY * scale - ay + canvas.offsetTop;
   render();
 }
 
 function centerOn(x: number, y: number): void {
-  if (!canvasWrap) return;
-  canvasWrap.scrollLeft = (x + 0.5) * scale - canvasWrap.clientWidth / 2;
-  canvasWrap.scrollTop = (y + 0.5) * scale - canvasWrap.clientHeight / 2;
+  if (!canvasWrap || !canvas) return;
+  canvasWrap.scrollLeft = (x + 0.5) * scale + canvas.offsetLeft - canvasWrap.clientWidth / 2;
+  canvasWrap.scrollTop = (y + 0.5) * scale + canvas.offsetTop - canvasWrap.clientHeight / 2;
+}
+
+/**
+ * Freier Rand um die Karte: je eine halbe Fensterbreite/-höhe, damit sich jeder Kartenpunkt -
+ * auch Ecken und Ränder - in die Mitte schieben lässt, statt am Fensterrand zu kleben.
+ * Hält den sichtbaren Ausschnitt fest, wenn sich der Rand (Fenstergröße) ändert.
+ */
+function updateCanvasRand(): void {
+  if (!canvas || !canvasWrap) return;
+  const randX = Math.round(canvasWrap.clientWidth / 2);
+  const randY = Math.round(canvasWrap.clientHeight / 2);
+  const dx = randX - canvas.offsetLeft;
+  const dy = randY - canvas.offsetTop;
+  if (dx === 0 && dy === 0) return;
+  canvas.style.margin = `${randY}px ${randX}px`;
+  canvasWrap.scrollLeft += dx;
+  canvasWrap.scrollTop += dy;
 }
 
 function setFollow(on: boolean): void {
@@ -397,13 +425,48 @@ function drawNpcs(): void {
     const px = npc.posX * scale + scale / 2;
     const py = npc.posY * scale + scale / 2;
     const selected = npc.npcId === selectedNpcId;
-    ctx!.beginPath();
-    ctx!.arc(px, py, selected ? radius + 1 : radius, 0, 2 * Math.PI);
-    ctx!.fillStyle = NPC_KATEGORIE_FARBEN[npc.kategorie];
+    const farbe = npcFarbe(npc.art);
+    formPfad(NPC_FORMEN[npc.kategorie] ?? "kreis", px, py, selected ? radius + 1 : radius);
+    ctx!.fillStyle = farbe;
     ctx!.fill();
     ctx!.lineWidth = selected ? 2 : 1;
-    ctx!.strokeStyle = selected ? "#fff" : npc.npcId === hoverNpcId ? "#ffe680" : "#000";
+    ctx!.strokeStyle = selected ? "#fff" : npc.npcId === hoverNpcId ? "#ffe680" : kontrast(farbe) === "#000000" ? "#000" : "#bbb";
     ctx!.stroke();
+  }
+}
+
+const FORM_NAMEN: Record<Form, string> = { kreis: "Kreis", quadrat: "Quadrat", raute: "Raute", dreieck: "Dreieck" };
+
+/** Legt den Pfad einer Figur um (px, py) mit "Radius" r an (Kreis, Quadrat, Raute, Dreieck). */
+/** Kleines Legendensymbol in Artfarbe und Kategorieform (CSS-Klassen in editor.css). */
+function punktHtml(art: number, kategorie: number): string {
+  return `<span class="punkt ${NPC_FORMEN[kategorie] ?? "kreis"}" style="background:${npcFarbe(art)}"></span>`;
+}
+
+function formPfad(form: Form, px: number, py: number, r: number): void {
+  const c = ctx!;
+  c.beginPath();
+  switch (form) {
+    case "quadrat": {
+      const h = r * 0.85;
+      c.rect(px - h, py - h, 2 * h, 2 * h);
+      break;
+    }
+    case "raute":
+      c.moveTo(px, py - r * 1.15);
+      c.lineTo(px + r * 1.15, py);
+      c.lineTo(px, py + r * 1.15);
+      c.lineTo(px - r * 1.15, py);
+      c.closePath();
+      break;
+    case "dreieck":
+      c.moveTo(px, py - r * 1.15);
+      c.lineTo(px + r, py + r * 0.85);
+      c.lineTo(px - r, py + r * 0.85);
+      c.closePath();
+      break;
+    default:
+      c.arc(px, py, r, 0, 2 * Math.PI);
   }
 }
 
@@ -414,9 +477,8 @@ function drawPlayers(): void {
     const px = player.posX * scale + scale / 2;
     const py = player.posY * scale + scale / 2;
     const selected = player.playerId === selectedPlayerId;
-    ctx!.beginPath();
-    ctx!.arc(px, py, selected ? radius + 1 : radius, 0, 2 * Math.PI);
-    ctx!.fillStyle = "#c850dc";
+    formPfad(SPIELER_FORM, px, py, (selected ? radius + 1 : radius) + 1);
+    ctx!.fillStyle = SPIELER_FARBE;
     ctx!.fill();
     ctx!.lineWidth = selected ? 2 : 1;
     ctx!.strokeStyle = selected ? "#fff" : player.playerId === hoverPlayerId ? "#ffe680" : "#000";
@@ -663,10 +725,24 @@ function handleNpcPointer(tile: { x: number; y: number }, e: MouseEvent, firstPr
     return;
   }
 
-  connection!.reducers
-    .npcErstellen({ mapId: currentMapId, kategorie: npcBrush.kategorie, art: npcBrush.art, x: tile.x, y: tile.y })
-    .then(clearError)
-    .catch(reportError);
+  const anzahl = npcAnzahl();
+  const erstellt =
+    anzahl > 1
+      ? connection!.reducers.npcGruppeErstellen({ mapId: currentMapId, art: npcBrush.art, x: tile.x, y: tile.y, anzahl })
+      : connection!.reducers.npcErstellen({
+          mapId: currentMapId,
+          kategorie: npcBrush.kategorie,
+          art: npcBrush.art,
+          x: tile.x,
+          y: tile.y,
+        });
+  erstellt.then(clearError).catch(reportError);
+}
+
+/** Wert aus dem Anzahl-Feld im NPC-Tab, begrenzt auf 1..12 (wie NpcGruppeErstellen). */
+function npcAnzahl(): number {
+  const wert = Number((document.getElementById("npc-anzahl-input") as HTMLInputElement | null)?.value ?? 1);
+  return Number.isFinite(wert) ? Math.min(12, Math.max(1, Math.round(wert))) : 1;
 }
 
 function handlePlayerPointer(tile: { x: number; y: number }, e: MouseEvent, firstPress: boolean): void {
@@ -999,17 +1075,15 @@ function refreshBestand(): void {
 
   const zelle = (n: number, vorzeichen: string) => (n ? `<td>${vorzeichen}${n}</td>` : `<td class="leise">-</td>`);
   let html =
-    `<tr><th>Art</th><th title="lebend / Obergrenze pro Karte">Anz.</th><th title="Bestand über den gespeicherten Verlauf">Verlauf</th>` +
+    `<tr><th>Art</th><th title="lebend">Anz.</th><th title="Bestand über den gespeicherten Verlauf">Verlauf</th>` +
     `<th title="geboren">Geb.</th><th title="verhungert">Hung.</th><th title="an Altersschwäche gestorben">Alter</th>` +
     `<th title="von NPCs getötet">Ger.</th><th title="von Spielern getötet">Sp.</th></tr>`;
   for (let art = 0; art < arten; art++) {
-    const profil = connection!.db.npcProfil.Art.find(art);
     const kategorie = NPC_KATEGORIE_ARTEN.findIndex(([a, b]) => art >= a && art <= b);
-    const max = profil ? `<span class="leise">/${profil.maxProKarte}</span>` : "";
     html +=
       `<tr>` +
-      `<td><span class="punkt" style="background:${NPC_KATEGORIE_FARBEN[kategorie]}"></span>${NPC_ART_NAMES[art]}</td>` +
-      `<td class="${anzahl[art] === 0 ? "null" : ""}">${anzahl[art]}${max}</td>` +
+      `<td>${punktHtml(art, kategorie)}${NPC_ART_NAMES[art]}</td>` +
+      `<td class="${anzahl[art] === 0 ? "null" : ""}">${anzahl[art]}</td>` +
       `<td><canvas width="44" height="14" data-spark="${art}"></canvas></td>` +
       zelle(summen.geboren[art], "+") +
       zelle(summen.verhungert[art], "−") +
@@ -1119,7 +1193,6 @@ function profilHtml(p: ProfilRow): string {
   );
   html += zeile("Gruppe", p.gruppeMax > 1 ? `${p.gruppeMin}-${p.gruppeMax}` : "Einzelgänger");
   html += zeile("Wandern", p.wandertBeiLeerlauf ? `${Math.round(p.wanderChance * 100)} % pro Tick` : "bleibt stehen");
-  html += zeile("Max / Karte", String(p.maxProKarte));
   html += zeile("Spawngewicht", String(p.spawnGewicht));
   return html;
 }
@@ -1140,7 +1213,7 @@ function renderProfiles(): void {
       const kategorie = NPC_KATEGORIE_ARTEN.findIndex(([a, b]) => p.art >= a && p.art <= b);
       return (
         `<details data-art="${p.art}"${offen.has(String(p.art)) ? " open" : ""}>` +
-        `<summary><span class="punkt" style="background:${NPC_KATEGORIE_FARBEN[kategorie]}"></span>${NPC_ART_NAMES[p.art] ?? p.art}</summary>` +
+        `<summary>${punktHtml(p.art, kategorie)}${NPC_ART_NAMES[p.art] ?? p.art}</summary>` +
         `<div class="info-block">${profilHtml(p)}</div></details>`
       );
     })
@@ -1185,6 +1258,7 @@ async function startEditor(): Promise<void> {
   bindToolTabs();
   bindZoomControls();
   bindCanvasEvents();
+  window.addEventListener("resize", updateCanvasRand);
   bindMapControls();
   bindSelectionButtons();
   bindInfoPanel();
@@ -1238,6 +1312,20 @@ function boot(): void {
 
       conn.db.worldMeta.onInsert(() => refreshMapList());
       conn.db.worldMeta.onUpdate(() => refreshMapList());
+
+      // Gelände ändert sich auch ohne Editor (Kräuterfraß, Veröden, Erholung, Sippen-Ernte):
+      // Kachel ins Raster übernehmen, Minimap-Pixel neu, einmal pro Frame neu zeichnen.
+      conn.db.worldTile.onUpdate((_ctx, _old, row) => {
+        if (!worldGrid || row.mapId !== currentMapId) return;
+        worldGrid.setTile(row.x, row.y, {
+          biom: row.biomTyp,
+          kraeuter: row.kraeuterMenge,
+          spiritStones: row.spiritStones,
+          holz: row.holz,
+          erz: row.erz,
+        });
+        scheduleRender();
+      });
 
       conn.db.npc.onInsert(() => scheduleRender());
       conn.db.npc.onUpdate((_ctx, _old, row) => {

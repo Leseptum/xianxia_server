@@ -28,6 +28,12 @@ export const EditorSession = __t.object("EditorSession", {
 });
 export type EditorSession = __Infer<typeof EditorSession>;
 
+export const Erholung = __t.object("Erholung", {
+  tileId: __t.u64(),
+  faelligAbUs: __t.i64(),
+});
+export type Erholung = __Infer<typeof Erholung>;
+
 export const Gebaeude = __t.object("Gebaeude", {
   gebaeudeId: __t.u64(),
   mapId: __t.u32(),
@@ -196,6 +202,11 @@ export const Ruf = __t.object("Ruf", {
 });
 export type Ruf = __Infer<typeof Ruf>;
 
+export const Schonung = __t.object("Schonung", {
+  tileId: __t.u64(),
+});
+export type Schonung = __Infer<typeof Schonung>;
+
 export const Siedlung = __t.object("Siedlung", {
   siedlungId: __t.u64(),
   mapId: __t.u32(),
@@ -208,6 +219,14 @@ export const Siedlung = __t.object("Siedlung", {
   nahrung: __t.u32(),
 });
 export type Siedlung = __Infer<typeof Siedlung>;
+
+export const SimUhr = __t.object("SimUhr", {
+  id: __t.u8(),
+  tick: __t.u64(),
+  zeitUs: __t.i64(),
+  faktor: __t.u8(),
+});
+export type SimUhr = __Infer<typeof SimUhr>;
 
 export const Sippe = __t.object("Sippe", {
   sippeId: __t.u64(),

@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 // Sippen & Siedlungen: Wanderer bilden Sippen, gründen Siedlungen, sammeln Ressourcen, bauen
 // Gebäude und spalten sich, wenn die Siedlung voll ist. Gleiche partielle Klasse wie Lib.cs /
-// Npcs.cs. Eingehängt in den NpcTick (SippenArbeit, RaeuberPluendern) und den OekoTick
+// Npcs.cs. Eingehängt in den NpcTick (SippenArbeit, RaeuberPluendern) und die Ökologie-Takte im NpcTick
 // (SippenOeko, SiedlungsFortpflanzung).
 //
 // Mitglieder einer Sippe teilen sich GruppeId (Zusammenhalt, Alarm aus Npcs.cs) und tragen
@@ -42,7 +42,7 @@ public static partial class Module
     private const ulong  QI_PRO_RUF         = 2;    // gespendetes Qi pro Rufpunkt
     private const ulong  QI_PRO_NAHRUNG     = 5;    // gespendetes Qi pro Nahrungseinheit
     private const int    SPENDE_REICHWEITE  = SIEDLUNG_RADIUS + 2;
-    private const ushort SIEDLUNG_HEILUNG   = 10;   // HP pro OekoTick bei freundlichem Ruf
+    private const ushort SIEDLUNG_HEILUNG   = 10;   // HP pro 5 s echter Zeit bei freundlichem Ruf
 
     public enum GebaeudeTyp : byte
     {
@@ -390,15 +390,35 @@ public static partial class Module
     };
 
     // Eine Einheit von der Kachel abbauen. Holz/Kräuter wachsen nach (Nachwuchs), Erz nicht.
+    // Wald, dessen Holz vollständig abgeerntet ist, wird Ebene (Kräuter auf deren Maximum gekappt) -
+    // der einzige Weg vom Wald zur Ebene; Fressen allein lässt den Wald stehen.
     private static bool Ernten(ReducerContext ctx, KartenZustand k, Aufgabe aufgabe, int x, int y, long jetzt)
     {
         ulong tileId = WorldTileId(k.MapId, x, y);
         var tile = ctx.Db.WorldTile.TileId.Find(tileId);
         if (tile == null || RohstoffMenge(tile.Value, aufgabe) == 0) return false;
         var t = tile.Value;
-        if (aufgabe == Aufgabe.SammelnHolz) t.Holz--;
+        if (aufgabe == Aufgabe.SammelnHolz)
+        {
+            t.Holz--;
+            if (t.Holz == 0 && t.BiomTyp == (byte)Biom.Wald)
+            {
+                t.BiomTyp = (byte)Biom.Ebene;
+                BiomAendern(k, x, y, t.BiomTyp);
+                byte maxK = KRAEUTER_MAX[t.BiomTyp];
+                if (t.KraeuterMenge > maxK)
+                {
+                    t.KraeuterMenge = maxK;
+                    KraeuterAendern(k, x + y * WELT_BREITE, maxK);
+                }
+            }
+        }
         else if (aufgabe == Aufgabe.SammelnErz) t.Erz--;
-        else t.KraeuterMenge--;
+        else
+        {
+            t.KraeuterMenge--;
+            KraeuterAendern(k, x + y * WELT_BREITE, t.KraeuterMenge);
+        }
         ctx.Db.WorldTile.TileId.Update(t);
         if (aufgabe != Aufgabe.SammelnErz) NachwachsenPlanen(ctx, tileId, jetzt);
         return true;
@@ -447,7 +467,7 @@ public static partial class Module
         return true;
     }
 
-    // ---------------------------------------------------------------- OekoTick
+    // ---------------------------------------------------------------- Ökologie (alle SIPPEN_TAKT Ticks)
 
     private static void SippenOeko(ReducerContext ctx, KartenZustand k, long jetzt)
     {
@@ -463,7 +483,7 @@ public static partial class Module
 
         foreach (var si in k.Siedlungen.Values)
         {
-            // Felder: +1 Nahrung pro OekoTick.
+            // Felder: +1 Nahrung pro SIPPEN_TAKT.
             if (si.Felder > 0 && si.Zeile.Nahrung < si.NahrungMax)
             {
                 si.Zeile.Nahrung = Math.Min(si.Zeile.Nahrung + (uint)si.Felder, si.NahrungMax);

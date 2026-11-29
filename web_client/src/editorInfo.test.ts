@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  NPC_ART_FARBEN,
   artenAusMaske,
+  helligkeit,
+  kontrast,
   escapeHtml,
   formatDauer,
   naechsterPunkt,
@@ -83,5 +86,18 @@ describe("sparklinePunkte", () => {
 describe("escapeHtml", () => {
   it("maskiert HTML-Sonderzeichen", () => {
     expect(escapeHtml(`<b a="1">&'`)).toBe("&lt;b a=&quot;1&quot;&gt;&amp;&#39;");
+  });
+});
+
+describe("NPC-Farben", () => {
+  it("hat für jede Art eine eigene Farbe", () => {
+    expect(NPC_ART_FARBEN).toHaveLength(9);
+    expect(new Set(NPC_ART_FARBEN).size).toBe(9);
+  });
+  it("wählt lesbare Kontrastfarben", () => {
+    expect(helligkeit("#ffffff")).toBeCloseTo(1);
+    expect(helligkeit("#000000")).toBe(0);
+    expect(kontrast("#ffd23f")).toBe("#000000");
+    expect(kontrast("#1e1e1e")).toBe("#ffffff");
   });
 });

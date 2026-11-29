@@ -21,6 +21,9 @@ export const AKTION_NAMEN = [
   "auf Streifzug",
   "kehrt zur Gruppe zurück",
   "nähert sich Spieler",
+  "jagt mit dem Rudel",
+  "sucht Paarungspartner",
+  "wandert ab (Gedränge)",
 ];
 
 export const AUSDAUER_NAMEN = ["kann nicht sprinten", "erholt", "sprintet", "erschöpft"];
@@ -40,6 +43,47 @@ export const AUFGABE_NAMEN = [
 export const ERNAEHRUNG_NAMEN = ["keine", "Pflanzen", "Fleisch", "Allesfresser"];
 
 export const GEBAEUDE_NAMEN = ["Hütte", "Lager", "Feld"];
+
+/**
+ * Editor-Farbe je NpcArt (Karte, Palette, Tabellen). Kräftig und gegen die Biomfarben aus
+ * world.ts abgesetzt (Grün, Blau, Beige, Grau); ähnliche Töne liegen in verschiedenen
+ * Kategorien und unterscheiden sich zusätzlich in der Form (NPC_FORMEN).
+ */
+export const NPC_ART_FARBEN = [
+  "#ffd23f", // Hase: gelb
+  "#ff7a00", // Wolf: orange
+  "#e01e2d", // Tiger: rot
+  "#2ee6f0", // Wanderer: türkis
+  "#f4f4f4", // Einsiedler: weiß
+  "#1e1e1e", // Räuber: schwarz
+  "#ff4fc8", // Fuchsgeist: pink
+  "#b49bff", // Kranich-Fee: flieder
+  "#5a2fd0", // Berggeist: indigo
+];
+
+export type Form = "kreis" | "quadrat" | "raute" | "dreieck";
+
+/** Form je NpcKategorie: Tiere, Menschen, Fabelwesen. Spieler sind Dreiecke. */
+export const NPC_FORMEN: readonly Form[] = ["kreis", "quadrat", "raute"];
+export const SPIELER_FORM: Form = "dreieck";
+export const SPIELER_FARBE = "#ffffff";
+
+export function npcFarbe(art: number): string {
+  return NPC_ART_FARBEN[art] ?? "#888888";
+}
+
+/** Relative Helligkeit (0..1) einer #rrggbb-Farbe, für Schrift- und Randfarbe. */
+export function helligkeit(hex: string): number {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!m) return 0.5;
+  const [r, g, b] = [m[1], m[2], m[3]].map((h) => parseInt(h, 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Kontrastfarbe für Text/Rand auf der Farbe hex. */
+export function kontrast(hex: string): string {
+  return helligkeit(hex) > 0.5 ? "#000000" : "#ffffff";
+}
 
 export function name(liste: readonly string[], index: number): string {
   return liste[index] ?? `#${index}`;

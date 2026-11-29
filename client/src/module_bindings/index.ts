@@ -38,11 +38,14 @@ import AngreifenReducer from "./angreifen_reducer";
 import DurchbruchReducer from "./durchbruch_reducer";
 import EditorLoginReducer from "./editor_login_reducer";
 import EditTileReducer from "./edit_tile_reducer";
+import KachelRechteckSetzenReducer from "./kachel_rechteck_setzen_reducer";
 import KarteAlsStandardSetzenReducer from "./karte_als_standard_setzen_reducer";
 import KarteErstellenReducer from "./karte_erstellen_reducer";
+import KarteLeerenReducer from "./karte_leeren_reducer";
 import LoginReducer from "./login_reducer";
 import NpcBeobachtenReducer from "./npc_beobachten_reducer";
 import NpcErstellenReducer from "./npc_erstellen_reducer";
+import NpcGruppeErstellenReducer from "./npc_gruppe_erstellen_reducer";
 import NpcLoeschenReducer from "./npc_loeschen_reducer";
 import NpcProfileAbgleichenReducer from "./npc_profile_abgleichen_reducer";
 import NpcsMassenSpawnenReducer from "./npcs_massen_spawnen_reducer";
@@ -53,7 +56,9 @@ import RegisterReducer from "./register_reducer";
 import SetEditorPasswordReducer from "./set_editor_password_reducer";
 import SpielerLoeschenReducer from "./spieler_loeschen_reducer";
 import SpielerVerschiebenReducer from "./spieler_verschieben_reducer";
+import StrandZuEbeneReducer from "./strand_zu_ebene_reducer";
 import UpdatePositionReducer from "./update_position_reducer";
+import ZeitrafferSetzenReducer from "./zeitraffer_setzen_reducer";
 
 // Import all procedure arg schemas
 
@@ -70,6 +75,7 @@ import OekoVerlaufRow from "./oeko_verlauf_table";
 import PlayerRow from "./player_table";
 import RufRow from "./ruf_table";
 import SiedlungRow from "./siedlung_table";
+import SimUhrRow from "./sim_uhr_table";
 import SippeRow from "./sippe_table";
 import StandardMapRow from "./standard_map_table";
 import WorldMetaRow from "./world_meta_table";
@@ -233,6 +239,17 @@ const tablesSchema = __schema({
       { name: 'siedlung_siedlung_id_key', constraint: 'unique', columns: ['siedlungId'] },
     ],
   }, SiedlungRow),
+  simUhr: __table({
+    name: 'sim_uhr',
+    indexes: [
+      { accessor: 'Id', name: 'sim_uhr_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+    ],
+    constraints: [
+      { name: 'sim_uhr_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, SimUhrRow),
   sippe: __table({
     name: 'sippe',
     indexes: [
@@ -291,11 +308,14 @@ const reducersSchema = __reducers(
   __reducerSchema("durchbruch", DurchbruchReducer),
   __reducerSchema("editor_login", EditorLoginReducer),
   __reducerSchema("edit_tile", EditTileReducer),
+  __reducerSchema("kachel_rechteck_setzen", KachelRechteckSetzenReducer),
   __reducerSchema("karte_als_standard_setzen", KarteAlsStandardSetzenReducer),
   __reducerSchema("karte_erstellen", KarteErstellenReducer),
+  __reducerSchema("karte_leeren", KarteLeerenReducer),
   __reducerSchema("login", LoginReducer),
   __reducerSchema("npc_beobachten", NpcBeobachtenReducer),
   __reducerSchema("npc_erstellen", NpcErstellenReducer),
+  __reducerSchema("npc_gruppe_erstellen", NpcGruppeErstellenReducer),
   __reducerSchema("npc_loeschen", NpcLoeschenReducer),
   __reducerSchema("npc_profile_abgleichen", NpcProfileAbgleichenReducer),
   __reducerSchema("npcs_massen_spawnen", NpcsMassenSpawnenReducer),
@@ -306,7 +326,9 @@ const reducersSchema = __reducers(
   __reducerSchema("set_editor_password", SetEditorPasswordReducer),
   __reducerSchema("spieler_loeschen", SpielerLoeschenReducer),
   __reducerSchema("spieler_verschieben", SpielerVerschiebenReducer),
+  __reducerSchema("strand_zu_ebene", StrandZuEbeneReducer),
   __reducerSchema("update_position", UpdatePositionReducer),
+  __reducerSchema("zeitraffer_setzen", ZeitrafferSetzenReducer),
 );
 
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */
@@ -339,6 +361,8 @@ type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "ta
     readonly "Ruf": Omit<typeof tablesSchema.schemaType.tables["ruf"], "accessorName"> & { readonly accessorName: "Ruf" };
     /** @deprecated Use `siedlung` instead. This alias will be removed in the next major version. */
     readonly "Siedlung": Omit<typeof tablesSchema.schemaType.tables["siedlung"], "accessorName"> & { readonly accessorName: "Siedlung" };
+    /** @deprecated Use `simUhr` instead. This alias will be removed in the next major version. */
+    readonly "SimUhr": Omit<typeof tablesSchema.schemaType.tables["simUhr"], "accessorName"> & { readonly accessorName: "SimUhr" };
     /** @deprecated Use `sippe` instead. This alias will be removed in the next major version. */
     readonly "Sippe": Omit<typeof tablesSchema.schemaType.tables["sippe"], "accessorName"> & { readonly accessorName: "Sippe" };
     /** @deprecated Use `standardMap` instead. This alias will be removed in the next major version. */
@@ -377,6 +401,7 @@ const tableAccessorAliases = {
   "Player": "player",
   "Ruf": "ruf",
   "Siedlung": "siedlung",
+  "SimUhr": "simUhr",
   "Sippe": "sippe",
   "StandardMap": "standardMap",
   "WorldMeta": "worldMeta",
@@ -425,6 +450,8 @@ export type DbView = __DbViewBase & {
   readonly "Ruf": __DbViewBase["ruf"];
   /** @deprecated Use `siedlung` instead. This alias will be removed in the next major version. */
   readonly "Siedlung": __DbViewBase["siedlung"];
+  /** @deprecated Use `simUhr` instead. This alias will be removed in the next major version. */
+  readonly "SimUhr": __DbViewBase["simUhr"];
   /** @deprecated Use `sippe` instead. This alias will be removed in the next major version. */
   readonly "Sippe": __DbViewBase["sippe"];
   /** @deprecated Use `standardMap` instead. This alias will be removed in the next major version. */
@@ -461,6 +488,8 @@ export type Tables = __TablesBase & {
   readonly "Ruf": __TablesBase["ruf"];
   /** @deprecated Use `siedlung` instead. This alias will be removed in the next major version. */
   readonly "Siedlung": __TablesBase["siedlung"];
+  /** @deprecated Use `simUhr` instead. This alias will be removed in the next major version. */
+  readonly "SimUhr": __TablesBase["simUhr"];
   /** @deprecated Use `sippe` instead. This alias will be removed in the next major version. */
   readonly "Sippe": __TablesBase["sippe"];
   /** @deprecated Use `standardMap` instead. This alias will be removed in the next major version. */

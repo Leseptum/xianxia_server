@@ -29,6 +29,9 @@ public static partial class Module
         Streifzug        = 12,
         Zusammenhalt     = 13,
         SpielerAnnaehern = 14,
+        Rudeljagd        = 15, // läuft auf die Beute eines jagenden Rudelmitglieds mit
+        Partnersuche     = 16, // paarungsbereit: geht auf einen ebenfalls bereiten Artgenossen zu
+        Abwandern        = 17, // paarungsbereit im Gedränge: zieht von den Artgenossen weg
     }
 
     private enum Ausdauer : byte
@@ -95,7 +98,7 @@ public static partial class Module
         public int    ErwachsenAbS;
         public int    ReproCooldownS;
         public byte   Wurfgroesse;
-        public int    MaxProKarte;
+        public int    MaxProKarte;         // immer 0: Artgrenze entfernt, Spalte bleibt fürs Schema
         public byte   GruppeMin;
         public byte   GruppeMax;
         public bool   GreiftSpielerAn;
@@ -144,7 +147,7 @@ public static partial class Module
     }
 
     // Minute (seit Epoche) der letzten Verlaufszeile pro Karte. Früher `Sekunde % 60 < 5`: der
-    // OekoTick läuft nicht exakt alle 5 s, so fiel ab und zu keiner oder ein zweiter Tick in das
+    // Der frühere OekoTick lief nicht exakt alle 5 s, so fiel ab und zu keiner oder ein zweiter Tick in das
     // Fenster (Lücken, doppelte Zeilen). Nach einem Publish wird die erste angebrochene Minute
     // nicht geschrieben, weil ihre Zähler unvollständig sind.
     private static readonly Dictionary<uint, long> LETZTE_VERLAUFSMINUTE = new();
@@ -179,6 +182,7 @@ public static partial class Module
     {
         var z = Zaehler(k.MapId);
         VerhaltenLoggen(k);
+        RudelzieleAufraeumen(jetzt);
         Log.Info($"Oeko Karte {k.MapId}: {k.Lebend} NPCs [{string.Join(",", k.ArtAnzahl)}], " +
                  $"+{Summe(z.Geboren)} geboren, -{Summe(z.Verhungert)} verhungert, -{Summe(z.Altersschwach)} Alter, " +
                  $"{Summe(z.Gerissen)} gerissen, {Summe(z.DurchSpieler)} durch Spieler seit letztem Log, " +
@@ -212,7 +216,7 @@ public static partial class Module
     // Zeile "Verhalten Karte N" neben "Oeko Karte N" erklärt, WARUM sich ein Bestand ändert
     // (z. B. hungrige Jäger, die nichts tun, oder Jagden ohne Annäherung). Nur Modulspeicher,
     // wie OekoZaehler. Auswertung über die Zeit: scripts/oeko_log.py.
-    private const int AKTIONEN = 15; // Anzahl Werte in Aktion
+    private const int AKTIONEN = 18; // Anzahl Werte in Aktion
 
     private sealed class VerhaltenZaehler
     {
@@ -228,6 +232,15 @@ public static partial class Module
         public readonly long[] JagdNachher = new long[NPC_ARTEN];   // ... und danach (Beute zieht erst danach)
         public readonly int[] JagdDran     = new int[NPC_ARTEN];    // danach in Angriffsreichweite
         public readonly int[] Risse        = new int[NPC_ARTEN];    // erlegte Beute (macht satt), nach Jäger
+        public readonly int[] PaarungGeprueft = new int[NPC_ARTEN]; // Fortpflanzungsprüfungen (FORTPFLANZUNG_TAKT)
+        public readonly int[] PaarungBereit   = new int[NPC_ARTEN]; // ... davon selbst bereit (satt, erwachsen, Cooldown vorbei)
+        public readonly int[] PaarungHungrig  = new int[NPC_ARTEN]; // ... nicht bereit: hungrig
+        public readonly int[] PaarungJung     = new int[NPC_ARTEN]; // ... nicht bereit: noch nicht erwachsen
+        public readonly int[] PaarungCooldown = new int[NPC_ARTEN]; // ... nicht bereit: Cooldown läuft
+        public readonly int[] PaarungDichte   = new int[NPC_ARTEN]; // ... bereit, aber Gedränge (DichteMax)
+        public readonly int[] PaarungPartner  = new int[NPC_ARTEN]; // ... davon mit bereitem Partner in PARTNER_RADIUS
+        public readonly int[] Kinder          = new int[NPC_ARTEN]; // geborene Junge
+        public readonly int[] Beitritte    = new int[NPC_ARTEN];    // Gruppenbildung: Wechsel in eine Gruppe (GRUPPEN_TAKT)
     }
 
     private static readonly Dictionary<uint, VerhaltenZaehler> VERHALTEN_ZAEHLER = new();
@@ -241,10 +254,11 @@ public static partial class Module
     private static readonly string[] AKTION_KURZ =
     {
         "?", "nichts", "wandert", "verteidigt", "alarmflucht", "flucht", "spielerkampf", "sippe",
-        "plündert", "jagd", "frisst", "futtersuche", "streifzug", "zusammenhalt", "spielernähe",
+        "plündert", "jagd", "frisst", "futtersuche", "streifzug", "zusammenhalt", "spielernähe", "rudeljagd",
+        "partnersuche", "abwandern",
     };
 
-    // Am Ende von NpcsBewegen, einmal pro Tick und Karte.
+    // Am Ende von KarteTicken (NPC-Teil), einmal pro Tick und Karte.
     private static void VerhaltenZaehlen(KartenZustand k, long jetzt)
     {
         var v = Verhalten(k.MapId);
@@ -307,6 +321,11 @@ public static partial class Module
             if (jagd > 0)
                 sb.Append($" jagd {jagd} sprint {Prozent(v.JagdSprint[a], jagd)}% erholt {Prozent(v.JagdErholt[a], jagd)}% erschöpft {Prozent(v.JagdErschoepft[a], jagd)}% abstand {(double)v.JagdVorher[a] / jagd:F1}>{(double)v.JagdNachher[a] / jagd:F1} dran {v.JagdDran[a]}");
             if (v.Risse[a] > 0) sb.Append($" risse {v.Risse[a]}");
+            if (v.Beitritte[a] > 0) sb.Append($" beitritte {v.Beitritte[a]}");
+            if (v.PaarungGeprueft[a] > 0)
+                sb.Append($" paarung {v.PaarungGeprueft[a]}>{v.PaarungBereit[a]}>{v.PaarungPartner[a]} kinder {v.Kinder[a]}" +
+                          $" (hungrig {v.PaarungHungrig[a]} jung {v.PaarungJung[a]} cooldown {v.PaarungCooldown[a]}" +
+                          (v.PaarungDichte[a] > 0 ? $" gedränge {v.PaarungDichte[a]})" : ")"));
             teile.Add(sb.ToString());
         }
         Log.Info($"Verhalten Karte {k.MapId} ({v.Ticks} Ticks): {string.Join(" ; ", teile)}");
@@ -316,7 +335,7 @@ public static partial class Module
 
     // ---------------------------------------------------------------- Einblick
 
-    // Am Ende von NpcsBewegen: für jeden beobachteten NPC dieser Karte die Werte des Ticks
+    // Am Ende von KarteTicken: für jeden beobachteten NPC dieser Karte die Werte des Ticks
     // schreiben. Meist gibt es keine oder eine Zeile.
     private static void EinblickeSchreiben(ReducerContext ctx, KartenZustand k, long jetzt)
     {
@@ -401,7 +420,7 @@ public static partial class Module
             return;
         }
 
-        var zeile = EinblickBerechnen(ctx.Sender, npc.Value, zustand.Value, ctx.Timestamp.MicrosecondsSinceUnixEpoch,
+        var zeile = EinblickBerechnen(ctx.Sender, npc.Value, zustand.Value, SimJetzt(ctx),
             Aktion.Unbekannt, false, 0, 0, 0);
         if (ctx.Db.NpcEinblick.Beobachter.Find(ctx.Sender) != null) ctx.Db.NpcEinblick.Beobachter.Update(zeile);
         else ctx.Db.NpcEinblick.Insert(zeile);
@@ -440,7 +459,7 @@ public static partial class Module
                 ErwachsenAbS        = p.LebensdauerS > 0 ? (int)(p.LebensdauerS * ERWACHSEN_ANTEIL) : 60,
                 ReproCooldownS      = p.ReproCooldownS,
                 Wurfgroesse         = p.Wurfgroesse,
-                MaxProKarte         = p.MaxProKarte,
+                MaxProKarte         = 0,
                 GruppeMin           = p.GruppeMin,
                 GruppeMax           = p.GruppeMax,
                 GreiftSpielerAn     = p.GreiftSpielerAn,

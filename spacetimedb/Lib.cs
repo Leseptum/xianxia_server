@@ -394,13 +394,126 @@ public static partial class Module
         if (tile == null) return;
         var t = tile.Value;
         bool biomGeaendert = t.BiomTyp != biomTyp;
+        bool kraeuterGeaendert = t.KraeuterMenge != kraeuterMenge;
         t.BiomTyp       = biomTyp;
         t.KraeuterMenge = kraeuterMenge;
         t.SpiritStones  = spiritStones;
         t.Holz          = holz;
         t.Erz           = erz;
         ctx.Db.WorldTile.TileId.Update(t);
-        if (biomGeaendert) TerrainVersionErhoehen(ctx, mapId); // Biom-Cache der NPC-Ticks invalidieren
+        ctx.Db.Erholung.TileId.Delete(t.TileId); // Editor-Gelände ist gewollt, keine Rückverwandlung
+        ctx.Db.Schonung.TileId.Delete(t.TileId);
+        int idx = x + y * WELT_BREITE; // Terrain-Cache der NPC-Ticks nachziehen
+        TerrainCachePatchen(ctx, mapId,
+            biomGeaendert ? new List<(int, byte)> { (idx, biomTyp) } : null,
+            kraeuterGeaendert ? new List<(int, byte)> { (idx, kraeuterMenge) } : null);
+    }
+
+    // Editor: Rechteck (x0..x1, y0..y1, inklusive, beliebige Ecken) auf ein Biom mit festen
+    // Ressourcen setzen - wie EditTile, aber für große Flächen in einer Transaktion (eine ganze
+    // Karte dauert wenige Sekunden). Offene Nachwuchs-Einträge der Kacheln werden gelöscht, damit
+    // die gesetzten Mengen nicht gleich wieder anwachsen.
+    [SpacetimeDB.Reducer]
+    public static void KachelRechteckSetzen(ReducerContext ctx, uint mapId, short x0, short y0, short x1, short y1,
+        byte biomTyp, byte kraeuterMenge, byte spiritStones, byte holz, byte erz)
+    {
+        if (!EditorAuthorized(ctx)) return;
+        if (biomTyp > (byte)Biom.Schnee) return;
+        if (ctx.Db.WorldMeta.MapId.Find(mapId) == null) return;
+
+        int xa = Math.Clamp((int)Math.Min(x0, x1), 0, WELT_BREITE - 1), xb = Math.Clamp((int)Math.Max(x0, x1), 0, WELT_BREITE - 1);
+        int ya = Math.Clamp((int)Math.Min(y0, y1), 0, WELT_HOEHE - 1), yb = Math.Clamp((int)Math.Max(y0, y1), 0, WELT_HOEHE - 1);
+        int gesetzt = 0;
+        for (int y = ya; y <= yb; y++)
+        for (int x = xa; x <= xb; x++)
+        {
+            ulong id = WorldTileId(mapId, x, y);
+            var tile = ctx.Db.WorldTile.TileId.Find(id);
+            if (tile == null) continue;
+            var t = tile.Value;
+            if (t.BiomTyp == biomTyp && t.KraeuterMenge == kraeuterMenge && t.SpiritStones == spiritStones
+                && t.Holz == holz && t.Erz == erz) continue;
+            t.BiomTyp       = biomTyp;
+            t.KraeuterMenge = kraeuterMenge;
+            t.SpiritStones  = spiritStones;
+            t.Holz          = holz;
+            t.Erz           = erz;
+            ctx.Db.WorldTile.TileId.Update(t);
+            ctx.Db.Nachwuchs.TileId.Delete(id);
+            ctx.Db.Erholung.TileId.Delete(id);
+            ctx.Db.Schonung.TileId.Delete(id);
+            gesetzt++;
+        }
+        if (gesetzt > 0) TerrainVersionErhoehen(ctx, mapId); // Terrain-Cache (Biom + Kräuter) neu laden
+        Log.Info($"Karte {mapId}: Editor setzt {gesetzt} Kacheln ({xa},{ya})-({xb},{yb}) auf {(Biom)biomTyp}.");
+    }
+
+    // Editor: jeder Strand ohne Wasser im Umkreis STRAND_WASSER_RADIUS wird sofort Ebene (ohne
+    // Kräuter, die wachsen normal nach) - für Strand, der vor der Erholungsregel verödet ist, und
+    // breite Strände aus der Weltgenerierung. Küstenstrand bleibt. Die neue Ebene ist geschont
+    // (Schonung) wie erholter Strand.
+    [SpacetimeDB.Reducer]
+    public static void StrandZuEbene(ReducerContext ctx, uint mapId)
+    {
+        if (!EditorAuthorized(ctx)) return;
+        if (ctx.Db.WorldMeta.MapId.Find(mapId) == null) return;
+        long jetzt = SimJetzt(ctx);
+        var biome = BiomKarte(ctx, mapId);
+        var ziele = new List<WorldTile>();
+        foreach (var t in ctx.Db.WorldTile.MapId.Filter(mapId))
+            if (t.BiomTyp == (byte)Biom.Strand && !WasserInNaehe(biome, t.X, t.Y)) ziele.Add(t);
+        var aenderungen = new List<(int Idx, byte Biom)>();
+        var kraeuter = new List<(int Idx, byte Menge)>();
+        foreach (var alt in ziele)
+        {
+            var t = alt;
+            t.BiomTyp = (byte)Biom.Ebene;
+            t.KraeuterMenge = 0;
+            ctx.Db.WorldTile.TileId.Update(t);
+            ctx.Db.Erholung.TileId.Delete(t.TileId);
+            if (ctx.Db.Schonung.TileId.Find(t.TileId) == null) ctx.Db.Schonung.Insert(new Schonung { TileId = t.TileId });
+            NachwachsenPlanen(ctx, t.TileId, jetzt);
+            aenderungen.Add((t.X + t.Y * WELT_BREITE, t.BiomTyp));
+            if (alt.KraeuterMenge != 0) kraeuter.Add((t.X + t.Y * WELT_BREITE, 0));
+        }
+        TerrainCachePatchen(ctx, mapId, aenderungen, kraeuter);
+        Log.Info($"Karte {mapId}: Editor macht {ziele.Count} Strandkacheln abseits des Wassers zu Ebene.");
+    }
+
+    // Editor: entfernt alle NPCs einer Karte samt Sippen, Siedlungen, Gebäuden, Ruf-Einträgen
+    // dieser Sippen und Beobachtungszeilen. Spieler und Gelände bleiben.
+    [SpacetimeDB.Reducer]
+    public static void KarteLeeren(ReducerContext ctx, uint mapId)
+    {
+        if (!EditorAuthorized(ctx)) return;
+        if (ctx.Db.WorldMeta.MapId.Find(mapId) == null) return;
+
+        var npcs = new List<ulong>();
+        foreach (var n in ctx.Db.Npc.MapId.Filter(mapId)) npcs.Add(n.NpcId);
+        foreach (var id in npcs) NpcEntfernen(ctx, id);
+
+        var sippen = new HashSet<ulong>();
+        foreach (var s in ctx.Db.Sippe.MapId.Filter(mapId)) sippen.Add(s.SippeId);
+        foreach (var id in sippen) ctx.Db.Sippe.SippeId.Delete(id);
+
+        var siedlungen = new List<ulong>();
+        foreach (var s in ctx.Db.Siedlung.MapId.Filter(mapId)) siedlungen.Add(s.SiedlungId);
+        foreach (var id in siedlungen) ctx.Db.Siedlung.SiedlungId.Delete(id);
+
+        var gebaeude = new List<ulong>();
+        foreach (var g in ctx.Db.Gebaeude.MapId.Filter(mapId)) gebaeude.Add(g.GebaeudeId);
+        foreach (var id in gebaeude) ctx.Db.Gebaeude.GebaeudeId.Delete(id);
+
+        var rufe = new List<ulong>();
+        foreach (var r in ctx.Db.Ruf.Iter()) if (sippen.Contains(r.SippeId)) rufe.Add(r.RufId);
+        foreach (var id in rufe) ctx.Db.Ruf.RufId.Delete(id);
+
+        var einblicke = new List<Identity>();
+        foreach (var e in ctx.Db.NpcEinblick.Iter()) if (e.MapId == mapId) einblicke.Add(e.Beobachter);
+        foreach (var id in einblicke) ctx.Db.NpcEinblick.Beobachter.Delete(id);
+
+        Log.Info($"Karte {mapId}: Editor leert die Karte ({npcs.Count} NPCs, {sippen.Count} Sippen, " +
+                 $"{siedlungen.Count} Siedlungen, {gebaeude.Count} Gebäude entfernt).");
     }
 
     [SpacetimeDB.Reducer]
