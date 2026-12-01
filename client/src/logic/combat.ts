@@ -1,4 +1,4 @@
-// Spiegelt NPC_ANGRIFF_REICHWEITE in Lib.cs (1 Kachel pro Achse = alle 8 Nachbarfelder).
+// Spiegelt NPC_ANGRIFF_REICHWEITE in Npcs.cs (1 Kachel pro Achse = alle 8 Nachbarfelder).
 // Nur UX (Button aktiv/inaktiv, Zielwahl) - die Reichweiten-/Kartenprüfung im
 // Angreifen-Reducer bleibt die eigentliche Autorität, wie in web_client.
 export const ANGRIFF_REICHWEITE = 1;
