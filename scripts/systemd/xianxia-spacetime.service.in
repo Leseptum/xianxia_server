@@ -1,0 +1,21 @@
+# SpacetimeDB-Server mit der lokalen Datenbank (Standard-Datenverzeichnis
+# ~/.local/share/spacetime/data). Das Modul wird nicht hier, sondern mit
+# scripts/publish.sh local veröffentlicht. Vorlage: @REPO@ wird von scripts/service.sh ersetzt.
+[Unit]
+Description=Xianxia: SpacetimeDB-Server
+Documentation=file://@REPO@/scripts/systemd/README.md
+PartOf=xianxia.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/xianxia/dienst.env
+WorkingDirectory=@REPO@
+ExecStart=@SPACETIME@ start --listen-addr ${SPACETIME_LISTEN} --non-interactive
+Restart=on-failure
+RestartSec=5
+# Sauber herunterfahren lassen (Snapshot/Commitlog), erst danach hart beenden.
+TimeoutStopSec=60
+SyslogIdentifier=xianxia-spacetime
+
+[Install]
+WantedBy=xianxia.target

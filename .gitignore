@@ -10,6 +10,8 @@ dotnet-install.sh
 
 # Secrets
 editorpasswort
+netzwerksharepasswort
+netzwerksharepasswort.neu
 
 # web_client (Vite/npm)
 web_client/node_modules/

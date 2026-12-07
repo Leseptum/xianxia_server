@@ -1,0 +1,19 @@
+# Vite für client/: Modus dev (Hot Reload) oder preview (vorher npm run build, dann der
+# gebaute Stand) - siehe CLIENT_MODUS in ~/.config/xianxia/dienst.env.
+[Unit]
+Description=Xianxia: Spielclient (Phaser, client/)
+Documentation=file://@REPO@/scripts/systemd/README.md
+PartOf=xianxia.target
+After=xianxia-spacetime.service
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/xianxia/dienst.env
+WorkingDirectory=@REPO@/client
+ExecStart=@REPO@/scripts/systemd/vite_dienst.sh ${CLIENT_MODUS} ${CLIENT_PORT}
+Restart=on-failure
+RestartSec=5
+SyslogIdentifier=xianxia-client
+
+[Install]
+WantedBy=xianxia.target

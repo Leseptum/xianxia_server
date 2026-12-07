@@ -1,0 +1,9 @@
+# Fasst die Xianxia-Dienste zusammen: start/stop/restart xianxia.target betrifft alle
+# aktivierten Dienste (xianxia-spacetime, xianxia-client, xianxia-editor). Installiert von
+# scripts/service.sh, Doku: scripts/systemd/README.md.
+[Unit]
+Description=Xianxia (SpacetimeDB, Spielclient, Karteneditor)
+Documentation=file://@REPO@/scripts/systemd/README.md
+
+[Install]
+WantedBy=default.target
