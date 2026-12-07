@@ -1,7 +1,7 @@
 import * as Phaser from "phaser";
 import type { WorldGrid } from "../world";
 import type { TileMetrics } from "../logic/projection";
-import { TEXTURES, TILESET_MARGIN, TILESET_SPACING, tileIndexForBiom } from "./textures";
+import { TEXTURES, TILESET_MARGIN, TILESET_SPACING, tileIndexForBoden } from "./textures";
 
 export const GROUND_DEPTH = -1_000_000;
 
@@ -12,7 +12,7 @@ export interface Ground {
 }
 
 /**
- * Baut aus dem WorldGrid eine orthogonale Phaser-Tilemap (ein Tile pro Biom, Kacheln
+ * Baut aus dem WorldGrid eine orthogonale Phaser-Tilemap (ein Tile pro Boden, Kacheln
  * tileWidth x tileHeight - siehe logic/projection.ts).
  *
  * Phaser legt die linke obere Ecke von Tile (x, y) auf (x*w, y*h) relativ zur Layer-Position -
@@ -28,21 +28,21 @@ export function createGround(scene: Phaser.Scene, grid: WorldGrid, m: TileMetric
     tileHeight: m.tileHeight,
   });
   const tileset = map.addTilesetImage(
-    "biome",
-    TEXTURES.biomeTiles,
+    "boden",
+    TEXTURES.bodenTiles,
     m.tileWidth,
     m.tileHeight,
     TILESET_MARGIN,
     TILESET_SPACING
   );
-  if (!tileset) throw new Error("Biom-Tileset konnte nicht angelegt werden.");
+  if (!tileset) throw new Error("Boden-Tileset konnte nicht angelegt werden.");
   const layer = map.createBlankLayer("boden", tileset, -m.tileWidth / 2, -m.tileHeight / 2);
   if (!layer) throw new Error("Boden-Layer konnte nicht angelegt werden.");
 
   const rows: number[][] = [];
   for (let y = 0; y < grid.hoehe; y++) {
     const row = new Array<number>(grid.breite);
-    for (let x = 0; x < grid.breite; x++) row[x] = tileIndexForBiom(grid.getBiom(x, y));
+    for (let x = 0; x < grid.breite; x++) row[x] = tileIndexForBoden(grid.getBoden(x, y));
     rows.push(row);
   }
   layer.putTilesAt(rows, 0, 0, false);
@@ -51,7 +51,7 @@ export function createGround(scene: Phaser.Scene, grid: WorldGrid, m: TileMetric
   return {
     layer,
     refreshTile(x, y) {
-      layer.putTileAt(tileIndexForBiom(grid.getBiom(x, y)), x, y, false);
+      layer.putTileAt(tileIndexForBoden(grid.getBoden(x, y)), x, y, false);
     },
   };
 }

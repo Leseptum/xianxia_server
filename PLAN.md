@@ -30,7 +30,7 @@ Technische Details stehen in `CLAUDE.md`, die Versuchsprotokolle in `../versuche
 - 256×256-Karten aus Höhen-Rauschen, 6 Biome, mehrere Karten parallel
 - 2 NPC-Arten: Hase (Herden, Pflanzenfresser) und Wolf (Rudel, jagt Hasen) – die übrigen 7 Arten und die Sippen wurden am 07.12.2026 entfernt
 - Verhalten als Daten (`NPC_VERHALTEN`): Wahrnehmung, Beute/Bedrohung, Sprint/Ausdauer, Hunger aus Körpermasse, Fortpflanzung, Dichtebremse, Gruppen
-- Kräuter wachsen nach, Ebene verödet zu Strand und erholt sich
+- Jede Kachel hat Biom (Generatorwert) und Boden (Begehbarkeit, Ressourcen); Kräuter wachsen nach, abgegrastes Gras wird Erde und erholt sich (seit 07.12.2026, vorher Ebene → Strand)
 
 **Werkzeuge**
 - Karteneditor: Terrain, Rechteck-Füllung, NPCs/Gruppen, Spieler verschieben, Karten anlegen, Zeitraffer

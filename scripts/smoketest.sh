@@ -115,16 +115,16 @@ SY="$(echo "$row" | jq '.[1] | floor')"
 MAP_ID="$(echo "$row" | jq '.[2]')"
 
 # Biom of tile (x, y) on the player's map, empty if the tile doesn't exist.
-tile_biom() {
-  sql_row "SELECT biom_typ FROM world_tile WHERE map_id = $MAP_ID AND x = $1 AND y = $2" | jq '.[0] // empty'
+tile_boden() {
+  sql_row "SELECT boden FROM world_tile WHERE map_id = $MAP_ID AND x = $1 AND y = $2" | jq '.[0] // empty'
 }
-is_walkable_biom() { [[ -z "$1" || ( "$1" != "0" && "$1" != "4" ) ]]; }
+is_walkable_boden() { [[ -z "$1" || ( "$1" != "0" && "$1" != "4" ) ]]; }
 
-SPAWN_BIOM="$(tile_biom "$SX" "$SY")"
-if is_walkable_biom "$SPAWN_BIOM"; then
-  ok "spawn tile ($SX, $SY) is walkable (biom=${SPAWN_BIOM:-<none>})"
+SPAWN_BODEN="$(tile_boden "$SX" "$SY")"
+if is_walkable_boden "$SPAWN_BODEN"; then
+  ok "spawn tile ($SX, $SY) is walkable (boden=${SPAWN_BODEN:-<none>})"
 else
-  bad "spawn tile ($SX, $SY) is water/mountain (biom=$SPAWN_BIOM)"
+  bad "spawn tile ($SX, $SY) is water/rock (boden=$SPAWN_BODEN)"
 fi
 
 # Collision: a water/mountain tile directly next to the spawn (the spawn is the walkable tile
@@ -134,8 +134,8 @@ BX=""; BY=""
 for d in "1 0" "-1 0" "0 1" "0 -1" "1 1" "1 -1" "-1 1" "-1 -1"; do
   read -r dx dy <<<"$d"
   nx=$((SX + dx)); ny=$((SY + dy))
-  b="$(tile_biom "$nx" "$ny")"
-  if [[ -n "$b" ]] && ! is_walkable_biom "$b"; then BX=$nx; BY=$ny; break; fi
+  b="$(tile_boden "$nx" "$ny")"
+  if [[ -n "$b" ]] && ! is_walkable_boden "$b"; then BX=$nx; BY=$ny; break; fi
 done
 if [[ -n "$BX" ]]; then
   before="$(sql_row "SELECT pos_x, pos_y FROM player WHERE player_id = $PLAYER_ID")"
@@ -155,7 +155,7 @@ TX=""; TY=""
 for d in "1 0" "-1 0" "0 1" "0 -1"; do
   read -r dx dy <<<"$d"
   nx=$((SX + dx)); ny=$((SY + dy))
-  if is_walkable_biom "$(tile_biom "$nx" "$ny")"; then TX=$nx; TY=$ny; break; fi
+  if is_walkable_boden "$(tile_boden "$nx" "$ny")"; then TX=$nx; TY=$ny; break; fi
 done
 if [[ -z "$TX" ]]; then
   bad "no walkable neighbor of spawn ($SX, $SY) to test movement against"
@@ -174,7 +174,7 @@ fi
 row="$(sql_row "SELECT pos_x, pos_y FROM player WHERE player_id = $PLAYER_ID")"
 CX="$(echo "$row" | jq '.[0] | floor')"
 CY="$(echo "$row" | jq '.[1] | floor')"
-far="$(sql_row "SELECT x, y FROM world_tile WHERE map_id = $MAP_ID AND (biom_typ = 1 OR biom_typ = 2 OR biom_typ = 3) AND (x > $((CX + 5)) OR x < $((CX - 5))) LIMIT 1")"
+far="$(sql_row "SELECT x, y FROM world_tile WHERE map_id = $MAP_ID AND (boden = 1 OR boden = 2 OR boden = 3) AND (x > $((CX + 5)) OR x < $((CX - 5))) LIMIT 1")"
 if [[ -n "$far" ]]; then
   FX="$(echo "$far" | jq '.[0]')"; FY="$(echo "$far" | jq '.[1]')"
   before="$(sql_row "SELECT pos_x, pos_y FROM player WHERE player_id = $PLAYER_ID")"

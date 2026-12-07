@@ -14,7 +14,7 @@ export default {
   mapId: __t.u32(),
   x: __t.i16(),
   y: __t.i16(),
-  biomTyp: __t.u8(),
+  boden: __t.u8(),
   kraeuterMenge: __t.u8(),
   spiritStones: __t.u8(),
   holz: __t.u8(),

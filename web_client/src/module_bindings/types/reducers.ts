@@ -29,7 +29,6 @@ import SetEditorPasswordReducer from "../set_editor_password_reducer";
 import SimulationPausierenReducer from "../simulation_pausieren_reducer";
 import SpielerLoeschenReducer from "../spieler_loeschen_reducer";
 import SpielerVerschiebenReducer from "../spieler_verschieben_reducer";
-import StrandZuEbeneReducer from "../strand_zu_ebene_reducer";
 import UpdatePositionReducer from "../update_position_reducer";
 import ZeitrafferSetzenReducer from "../zeitraffer_setzen_reducer";
 
@@ -56,7 +55,6 @@ export type SetEditorPasswordParams = __Infer<typeof SetEditorPasswordReducer>;
 export type SimulationPausierenParams = __Infer<typeof SimulationPausierenReducer>;
 export type SpielerLoeschenParams = __Infer<typeof SpielerLoeschenReducer>;
 export type SpielerVerschiebenParams = __Infer<typeof SpielerVerschiebenReducer>;
-export type StrandZuEbeneParams = __Infer<typeof StrandZuEbeneReducer>;
 export type UpdatePositionParams = __Infer<typeof UpdatePositionReducer>;
 export type ZeitrafferSetzenParams = __Infer<typeof ZeitrafferSetzenReducer>;
 

@@ -106,7 +106,7 @@ try {
   const px = Math.floor(row.posX), py = Math.floor(row.posY);
   let spot = null;
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
-    const b = sql(`SELECT biom_typ FROM world_tile WHERE map_id = ${row.mapId} AND x = ${px + dx} AND y = ${py + dy}`)[0]?.[0];
+    const b = sql(`SELECT boden FROM world_tile WHERE map_id = ${row.mapId} AND x = ${px + dx} AND y = ${py + dy}`)[0]?.[0];
     if (b !== undefined && b !== 0 && b !== 4) { spot = [px + dx, py + dy]; break; }
   }
   if (!spot) throw new Error("no walkable tile next to the player");

@@ -16,7 +16,7 @@ export default {
   y0: __t.i16(),
   x1: __t.i16(),
   y1: __t.i16(),
-  biomTyp: __t.u8(),
+  boden: __t.u8(),
   kraeuterMenge: __t.u8(),
   spiritStones: __t.u8(),
   holz: __t.u8(),

@@ -1,4 +1,3 @@
-import { BIOM } from "../world";
 import type { Point } from "./projection";
 
 export interface Direction {
@@ -25,11 +24,6 @@ export function directionFromKeys(keys: DirectionKeys): Direction | null {
   if (keys.up) return { dx: 0, dy: -1 };
   if (keys.down) return { dx: 0, dy: 1 };
   return null;
-}
-
-/** Gleiche Regel wie web_client/isWalkable und Lib.cs/IstBegehbar: Wasser und Berg blockieren. */
-export function isWalkableBiom(biom: number | null): boolean {
-  return biom !== null && biom !== BIOM.WASSER && biom !== BIOM.BERG;
 }
 
 /**

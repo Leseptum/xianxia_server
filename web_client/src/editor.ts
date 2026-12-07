@@ -8,7 +8,7 @@ import type {
 } from "./module_bindings/types";
 import { connect } from "./connection";
 import { sha256Hex } from "./sha256";
-import { loadWorld, biomColorCss, biomRgb, BIOM, type WorldGrid, type Tile } from "./world";
+import { loadWorld, biomRgb, bodenColorCss, BIOM, BODEN, type WorldGrid, type Tile } from "./world";
 import {
   karteGenerieren,
   STANDARD_PARAMETER,
@@ -57,13 +57,27 @@ const BIOM_NAMES: Record<number, string> = {
   [BIOM.SUMPF]: "Sumpf",
 };
 
+const BODEN_NAMES: Record<number, string> = {
+  [BODEN.WASSER]: "Wasser",
+  [BODEN.SAND]: "Sand",
+  [BODEN.GRAS]: "Gras",
+  [BODEN.WALDBODEN]: "Waldboden",
+  [BODEN.FELS]: "Fels",
+  [BODEN.SCHNEE]: "Schnee",
+  [BODEN.SCHLAMM]: "Schlamm",
+  [BODEN.ERDE]: "Erde",
+};
+
+/** Terrain-Pinsel: Boden + Ressourcen. Das Biom malt der Editor nicht (Generatorwert). */
+type Pinsel = Omit<Tile, "biom">;
+
 type Tool = "info" | "terrain" | "npc" | "player";
 const TOOLS: Tool[] = ["info", "terrain", "npc", "player"];
 
 let connection: DbConnection | null = null;
 
 let scale = 4; // pixel/Kachel, per Zoom verstellbar (siehe setScale)
-const brush: Tile = { biom: BIOM.EBENE, kraeuter: 0, spiritStones: 0, holz: 0, erz: 0 };
+const brush: Pinsel = { boden: BODEN.GRAS, kraeuter: 0, spiritStones: 0, holz: 0, erz: 0 };
 let npcBrush = { art: 0 };
 
 let currentMapId: number | null = null;
@@ -120,18 +134,18 @@ function reportError(exc: unknown): void {
 // ---- Terrain-Pinsel ----
 
 function buildPalette(): void {
-  const palette = document.getElementById("biom-palette")!;
-  for (const biomKey of Object.keys(BIOM_NAMES)) {
-    const biom = Number(biomKey);
+  const palette = document.getElementById("boden-palette")!;
+  for (const bodenKey of Object.keys(BODEN_NAMES)) {
+    const boden = Number(bodenKey);
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "biom-swatch";
-    button.textContent = BIOM_NAMES[biom];
-    button.style.background = biomColorCss(biom);
-    button.dataset.biom = String(biom);
-    if (biom === brush.biom) button.classList.add("selected");
+    button.className = "boden-swatch";
+    button.textContent = BODEN_NAMES[boden];
+    button.style.background = bodenColorCss(boden);
+    button.dataset.boden = String(boden);
+    if (boden === brush.boden) button.classList.add("selected");
     button.addEventListener("click", () => {
-      brush.biom = biom;
+      brush.boden = boden;
       for (const el of Array.from(palette.children)) el.classList.remove("selected");
       button.classList.add("selected");
     });
@@ -140,7 +154,7 @@ function buildPalette(): void {
 }
 
 function bindResourceInputs(): void {
-  const bindings: Array<[string, keyof Tile]> = [
+  const bindings: Array<[string, keyof Pinsel]> = [
     ["brush-kraeuter", "kraeuter"],
     ["brush-spirit-stones", "spiritStones"],
     ["brush-holz", "holz"],
@@ -958,13 +972,14 @@ async function paintTerrain(tile: { x: number; y: number }): Promise<void> {
       mapId: currentMapId,
       x: tile.x,
       y: tile.y,
-      biomTyp: brush.biom,
+      boden: brush.boden,
       kraeuterMenge: brush.kraeuter,
       spiritStones: brush.spiritStones,
       holz: brush.holz,
       erz: brush.erz,
     });
-    worldGrid!.setTile(tile.x, tile.y, { ...brush });
+    const biom = worldGrid!.getBiom(tile.x, tile.y) ?? BIOM.EBENE; // bleibt beim Malen unverändert
+    worldGrid!.setTile(tile.x, tile.y, { biom, ...brush });
     scheduleRender();
     clearError();
   } catch (exc) {
@@ -1075,7 +1090,7 @@ function updateHover(): void {
   let text = `Kachel: (${tile.x}, ${tile.y})`;
   const t = worldGrid.getTile(tile.x, tile.y);
   if (t) {
-    text += ` - ${BIOM_NAMES[t.biom]} | Kräuter ${t.kraeuter}, Spirit Stones ${t.spiritStones}, Holz ${t.holz}, Erz ${t.erz}`;
+    text += ` - ${BODEN_NAMES[t.boden] ?? `Boden ${t.boden}`} (Biom ${BIOM_NAMES[t.biom] ?? t.biom}) | Kräuter ${t.kraeuter}, Spirit Stones ${t.spiritStones}, Holz ${t.holz}, Erz ${t.erz}`;
   }
   line.textContent = text;
 
@@ -1544,6 +1559,7 @@ function boot(): void {
         if (!worldGrid || row.mapId !== currentMapId) return;
         worldGrid.setTile(row.x, row.y, {
           biom: row.biomTyp,
+          boden: row.boden,
           kraeuter: row.kraeuterMenge,
           spiritStones: row.spiritStones,
           holz: row.holz,

@@ -114,23 +114,29 @@ try {
     : bad(`unexpected world_meta row ${JSON.stringify(meta)}`);
 
   console.log("=== 2. Tiles and NPCs ===");
-  const rows = sql(`SELECT x, y, biom_typ, kraeuter_menge, spirit_stones, holz, erz FROM world_tile WHERE map_id = ${mapId}`);
+  const rows = sql(`SELECT x, y, biom_typ, kraeuter_menge, spirit_stones, holz, erz, boden FROM world_tile WHERE map_id = ${mapId}`);
   rows.length === KARTE_BREITE * KARTE_HOEHE ? ok(`${rows.length} tiles`) : bad(`${rows.length} tiles`);
-  // The NPC tick runs meanwhile: herbivores eat herbs, overgrazed Ebene turns into Strand. So
-  // compare tile by tile and allow a few changed tiles; Spirit Stones are never touched.
-  let abweichend = 0, steineAnders = 0;
+  // The NPC tick runs meanwhile: herbivores eat herbs, overgrazed Gras turns into Erde (Boden; the
+  // biome never changes). So compare tile by tile and allow a few changed tiles; biome and Spirit
+  // Stones are never touched. Boden must be the biome's Boden (BODEN_FUER_BIOM) or Erde on Ebene.
+  const BODEN_FUER_BIOM = [0, 1, 2, 3, 4, 5, 1, 6]; // Wasser Sand Gras Waldboden Fels Schnee Sand Schlamm
+  let abweichend = 0, festAnders = 0, bodenFalsch = 0;
   for (const [x, y, ...werte] of rows) {
     const o = (x + y * KARTE_BREITE) * BYTES_PRO_KACHEL;
+    const boden = werte.pop();
     if (werte.some((w, k) => w !== kacheln[o + k])) abweichend++;
-    if (werte[2] !== kacheln[o + 2]) steineAnders++;
+    if (werte[0] !== kacheln[o] || werte[2] !== kacheln[o + 2]) festAnders++;
+    if (boden !== BODEN_FUER_BIOM[werte[0]] && !(boden === 7 && werte[0] === 2)) bodenFalsch++;
   }
-  abweichend <= 300 && steineAnders === 0
+  abweichend <= 300 && festAnders === 0
     ? ok(`stored tiles == preview bytes (${abweichend} tiles already changed by the NPC tick)`)
-    : bad(`${abweichend} tiles differ from the preview, ${steineAnders} in Spirit Stones`);
+    : bad(`${abweichend} tiles differ from the preview, ${festAnders} in biome/Spirit Stones`);
+  bodenFalsch === 0 ? ok("every tile has the Boden of its biome") : bad(`${bodenFalsch} tiles with a wrong Boden`);
   const npcs = sql(`SELECT pos_x, pos_y FROM npc WHERE map_id = ${mapId}`);
   npcs.length > 100 ? ok(`${npcs.length} NPCs spawned`) : bad(`only ${npcs.length} NPCs spawned`);
+  // Wasser/Berg biomes are exactly the Wasser/Fels Boden (BODEN_FUER_BIOM), so the preview bytes suffice.
   const unbegehbar = npcs.filter(([x, y]) => [0, 4].includes(kacheln[(x + y * KARTE_BREITE) * BYTES_PRO_KACHEL])).length;
-  unbegehbar === 0 ? ok("no NPC on water/mountain") : bad(`${unbegehbar} NPCs on water/mountain`);
+  unbegehbar === 0 ? ok("no NPC on water/rock") : bad(`${unbegehbar} NPCs on water/rock`);
 
   console.log("=== 3. Rejections ===");
   let fehler = await abgelehnt(conn.reducers.karteSpeichern({ name: `${name}_kurz`, parameter, kacheln: kacheln.slice(0, 1000) }));
@@ -164,10 +170,10 @@ try {
   rest.every((n) => n === 0) ? ok(`map #${mapId} gone (meta, tiles, NPCs)`) : bad(`leftovers meta/tiles/npc = ${rest}`);
   const [neueKarte, px, py] = sql(`SELECT map_id, pos_x, pos_y FROM player WHERE name = '${spielerName}'`)[0] ?? [];
   const biom = neueKarte === undefined ? undefined
-    : sql(`SELECT biom_typ FROM world_tile WHERE map_id = ${standard} AND x = ${Math.floor(px)} AND y = ${Math.floor(py)}`)[0]?.[0];
+    : sql(`SELECT boden FROM world_tile WHERE map_id = ${standard} AND x = ${Math.floor(px)} AND y = ${Math.floor(py)}`)[0]?.[0];
   Number(neueKarte) === standard && biom !== undefined && biom !== 0 && biom !== 4
     ? ok(`player moved to the standard map #${standard} at (${px}, ${py}), walkable`)
-    : bad(`player not moved properly: map ${neueKarte} at (${px}, ${py}), biome ${biom}`);
+    : bad(`player not moved properly: map ${neueKarte} at (${px}, ${py}), Boden ${biom}`);
   mapId = null;
 } catch (e) {
   bad(String(e?.message ?? e));

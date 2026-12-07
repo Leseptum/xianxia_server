@@ -66,6 +66,7 @@ const WorldTileRow = t.row({
   x: t.i16(),
   y: t.i16(),
   biomTyp: t.u8().name("biom_typ"),
+  boden: t.u8(),
   noiseWert: t.f32().name("noise_wert"),
   kraeuterMenge: t.u8().name("kraeuter_menge"),
   spiritStones: t.u8().name("spirit_stones"),
@@ -139,12 +140,12 @@ async function openConnection() {
   return conn;
 }
 
-// Mirrors IstBegehbar in Lib.cs: missing tile = walkable, Wasser(0)/Berg(4) = blocked.
+// Mirrors IstBegehbar in Lib.cs: missing tile = walkable, Boden Wasser(0)/Fels(4) = blocked.
 const WASSER = 0;
-const BERG = 4;
+const FELS = 4;
 function isWalkable(conn, x, y) {
   for (const tile of conn.db.worldTile.iter()) {
-    if (tile.x === x && tile.y === y) return tile.biomTyp !== WASSER && tile.biomTyp !== BERG;
+    if (tile.x === x && tile.y === y) return tile.boden !== WASSER && tile.boden !== FELS;
   }
   return true;
 }

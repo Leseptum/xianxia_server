@@ -39,7 +39,7 @@ public static partial class Module
     private const int  GRUPPEN_TAKT       = 10;  // Gruppenbildung
     private const int  NACHWACHS_TAKT     = 15;  // fällige Kräuter/Holz
     private const int  FORTPFLANZUNG_TAKT = 30;  // Paarung (jede Prüfung mit erfüllten Bedingungen zeugt Nachwuchs)
-    private const int  ERHOLUNG_TAKT      = 60;  // verödeter Strand -> Ebene
+    private const int  ERHOLUNG_TAKT      = 60;  // kahlgefressene Erde -> Gras
 
     private const ushort NPC_ANGRIFF_SCHADEN    = 15;   // Spieler -> NPC (Reducer Angreifen)
     private const int    NPC_ANGRIFF_REICHWEITE = 1;    // Tschebyschew, = 8 Nachbarfelder
@@ -48,8 +48,7 @@ public static partial class Module
     private const int    FUTTER_SUCHRADIUS      = 3;
     private const long   NACHWACHS_S            = 120;  // pro Ressourceneinheit und Kachel (Holz)
     private const double KRAEUTER_NACHWACHS_CHANCE = 0.25; // Kräuter wachsen nur bei jedem 4. fälligen Nachwachsen -> ~480 s pro Einheit
-    private const long   STRAND_ERHOLUNG_S      = 1800; // so lange nach dem Veröden wird kahlgefressener Strand wieder Ebene ...
-    private const int    STRAND_WASSER_RADIUS   = 2;    // ... außer in Wassernähe (Tschebyschew): dort bleibt Strand Strand
+    private const long   ERDE_ERHOLUNG_S        = 1800; // so lange nach dem Kahlfressen wird Erde wieder Gras
     private const float  ALTERSTOD_CHANCE       = 0.2f; // pro Prüfung (TOD_TAKT) ab Erreichen der Lebensdauer
     private const float  ERWACHSEN_ANTEIL       = 0.1f; // Anteil der Lebensdauer bis zur Fortpflanzungsfähigkeit
     private const int    RASTER_ZELLE           = 8;    // Kantenlänge einer Rasterzelle in Kacheln
@@ -70,18 +69,19 @@ public static partial class Module
 
     private static readonly ushort[] NPC_HP = { 20, 40 }; // Hase, Wolf
 
-    // Spawnchance einer Herde/eines Rudels pro Kachel, indiziert nach Biom-Byte. Wasser/Berg immer 0
+    // Spawnchance einer Herde/eines Rudels pro Kachel, indiziert nach Biom-Byte (Generatorwert; begehbar
+    // muss zusätzlich der Boden sein). Wasser/Berg immer 0
     // (unbegehbar), Schnee vorerst ebenfalls 0 (Tuning-Entscheidung, keine Begehbarkeitsregel).
     // Werte = frühere Gesamtchance × Tier-Anteil des Bioms, so bleibt die Tierdichte wie vor dem
     // Entfernen der übrigen Arten (07.12.2026).
     private static readonly float[] NPC_SPAWN_CHANCE = { 0f, 0.0012f, 0.0024f, 0.006f, 0f, 0f, 0.0004f, 0.002f };
 
-    // Obergrenzen fürs Nachwachsen, nach Biom-Byte (Wasser, Strand, Ebene, Wald, Berg, Schnee,
-    // Wüste, Sumpf). Strand: keine Kräuter - Endstufe der Überweidung (KraeuterFressen: Ebene ->
-    // Strand, sobald eine Kachel kahl ist). Die Startmengen würfelt der Kartengenerator
-    // (Kartengenerator.cs) unabhängig davon.
-    private static readonly byte[] KRAEUTER_MAX = { 0, 0, 2, 8, 2, 0, 1, 6 };
-    private static readonly byte[] HOLZ_MAX     = { 0, 2, 2, 6, 2, 0, 0, 1 };
+    // Obergrenzen fürs Nachwachsen, nach Boden-Byte (Wasser, Sand, Gras, Waldboden, Fels, Schnee,
+    // Schlamm, Erde). Erde: keine Kräuter - kahlgefressenes Gras (KraeuterFressen), wird nach
+    // ERDE_ERHOLUNG_S wieder Gras. Sand: Werte der früheren Wüste (1 Kraut, kein Holz), gilt jetzt
+    // auch am Strand. Die Startmengen würfelt der Kartengenerator (Kartengenerator.cs) je Biom.
+    private static readonly byte[] KRAEUTER_MAX = { 0, 1, 2, 8, 2, 0, 6, 0 };
+    private static readonly byte[] HOLZ_MAX     = { 0, 0, 2, 6, 2, 0, 1, 2 };
 
     // ---------------------------------------------------------------- Enums & Profile
 
@@ -224,8 +224,8 @@ public static partial class Module
         public long FaelligAbUs;
     }
 
-    // Nicht Public: durch Überweidung zu Strand verödete Kacheln abseits des Wassers - werden zum
-    // Fälligkeitszeitpunkt wieder Ebene (BodenErholen). Strand in Wassernähe bekommt keinen Eintrag.
+    // Nicht Public: durch Überweidung zu Erde gewordene Kacheln - werden zum Fälligkeitszeitpunkt
+    // wieder Gras (BodenErholen). Vom Editor gesetzte Erde bekommt keinen Eintrag und bleibt.
     [SpacetimeDB.Table(Accessor = "Erholung")]
     public partial struct Erholung
     {
@@ -233,17 +233,17 @@ public static partial class Module
         public long FaelligAbUs;
     }
 
-    // Nicht Public: aus verödetem Strand erholte Ebene (BodenErholen). Sie verödet erst wieder, wenn
-    // ihre Kräuter einmal ganz nachgewachsen sind - sonst wurde sie beim ersten nachgewachsenen und
-    // gleich gefressenen Kraut wieder Strand (Versuch 2026-11-28: Strand wuchs trotz Erholung weiter).
+    // Nicht Public: aus Erde erholtes Gras (BodenErholen). Es verödet erst wieder, wenn seine Kräuter
+    // einmal ganz nachgewachsen sind - sonst wurde es beim ersten nachgewachsenen und gleich
+    // gefressenen Kraut wieder kahl (Versuch 2026-11-28: verödete Fläche wuchs trotz Erholung weiter).
     [SpacetimeDB.Table(Accessor = "Schonung")]
     public partial struct Schonung
     {
         [PrimaryKey] public ulong TileId;
     }
 
-    // Nicht Public: Terrain-Version pro Karte, bei jeder Biom- oder Kräuteränderung erhöht.
-    // Der Terrain-Cache (BiomKarte/KraeuterKarte) lädt neu, sobald die Version nicht mehr passt.
+    // Nicht Public: Terrain-Version pro Karte, bei jeder Boden- oder Kräuteränderung erhöht.
+    // Der Terrain-Cache (BodenKarte/KraeuterKarte) lädt neu, sobald die Version nicht mehr passt.
     [SpacetimeDB.Table(Accessor = "TerrainStand")]
     public partial struct TerrainStand
     {
@@ -381,54 +381,54 @@ public static partial class Module
         ctx.Db.NpcTickTimer.Insert(new NpcTickTimer { ScheduledId = 0, ScheduledAt = new ScheduleAt.Interval(TickIntervall(faktor)) });
     }
 
-    // ---------------------------------------------------------------- Biom-Cache
+    // ---------------------------------------------------------------- Terrain-Cache (Boden + Kräuter)
 
     // Begehbarkeit ist der teuerste Teil der NPC-Ticks: ein WorldTile-Find pro Nachbarfeld
     // kostet im WASM-Interpreter viel (Lasttest: ~15.000 Finds/Tick bei 3.700 NPCs). Der Cache
-    // hält die Biome einer Karte als byte[] im Modulspeicher. Er wird nie direkt verändert,
+    // hält Boden und Kräuter einer Karte als byte[] im Modulspeicher. Er wird nie direkt verändert,
     // sondern bei abweichender TerrainStand-Version komplett aus der DB neu geladen - dadurch
     // bleibt er auch bei zurückgerollten Transaktionen oder mehreren Modulinstanzen korrekt.
-    private const byte BIOM_UNBEKANNT = 255; // Kachel ohne Zeile: gilt wie in IstBegehbar als begehbar
+    private const byte BODEN_UNBEKANNT = 255; // Kachel ohne Zeile: gilt wie in IstBegehbar als begehbar
 
-    // Biom und Kräutermenge je Kachel (x + y*WELT_BREITE). Die Arrays eines Eintrags werden nie
+    // Boden und Kräutermenge je Kachel (x + y*WELT_BREITE). Die Arrays eines Eintrags werden nie
     // verändert: Änderungen erzeugen Kopien unter einer neuen Version (TerrainCachePatchen).
-    private sealed class BiomCacheEintrag
+    private sealed class TerrainCacheEintrag
     {
         public ulong  Version;
-        public byte[] Biome = Array.Empty<byte>();
+        public byte[] Boeden = Array.Empty<byte>();
         public byte[] Kraeuter = Array.Empty<byte>();
     }
-    private static readonly Dictionary<uint, BiomCacheEintrag> BIOM_CACHE = new();
+    private static readonly Dictionary<uint, TerrainCacheEintrag> TERRAIN_CACHE = new();
 
     // KarteLoeschen: Modulspeicher einer gelöschten Karte freigeben (MapIds werden nie wiederverwendet).
     private static void KartenSpeicherVergessen(uint mapId)
     {
-        BIOM_CACHE.Remove(mapId);
+        TERRAIN_CACHE.Remove(mapId);
         OEKO_ZAEHLER.Remove(mapId);
         LETZTE_VERLAUFSMINUTE.Remove(mapId);
         VERHALTEN_ZAEHLER.Remove(mapId);
     }
 
-    private static BiomCacheEintrag TerrainCache(ReducerContext ctx, uint mapId)
+    private static TerrainCacheEintrag TerrainCache(ReducerContext ctx, uint mapId)
     {
         ulong version = ctx.Db.TerrainStand.MapId.Find(mapId)?.Version ?? 0;
-        if (BIOM_CACHE.TryGetValue(mapId, out var e) && e.Version == version) return e;
+        if (TERRAIN_CACHE.TryGetValue(mapId, out var e) && e.Version == version) return e;
 
-        var biome = new byte[WELT_BREITE * WELT_HOEHE];
+        var boeden = new byte[WELT_BREITE * WELT_HOEHE];
         var kraeuter = new byte[WELT_BREITE * WELT_HOEHE];
-        Array.Fill(biome, BIOM_UNBEKANNT);
+        Array.Fill(boeden, BODEN_UNBEKANNT);
         foreach (var t in ctx.Db.WorldTile.MapId.Filter(mapId))
             if (t.X >= 0 && t.X < WELT_BREITE && t.Y >= 0 && t.Y < WELT_HOEHE)
             {
-                biome[t.X + t.Y * WELT_BREITE] = t.BiomTyp;
+                boeden[t.X + t.Y * WELT_BREITE] = t.Boden;
                 kraeuter[t.X + t.Y * WELT_BREITE] = t.KraeuterMenge;
             }
-        e = new BiomCacheEintrag { Version = version, Biome = biome, Kraeuter = kraeuter };
-        BIOM_CACHE[mapId] = e;
+        e = new TerrainCacheEintrag { Version = version, Boeden = boeden, Kraeuter = kraeuter };
+        TERRAIN_CACHE[mapId] = e;
         return e;
     }
 
-    private static byte[] BiomKarte(ReducerContext ctx, uint mapId) => TerrainCache(ctx, mapId).Biome;
+    private static byte[] BodenKarte(ReducerContext ctx, uint mapId) => TerrainCache(ctx, mapId).Boeden;
     private static byte[] KraeuterKarte(ReducerContext ctx, uint mapId) => TerrainCache(ctx, mapId).Kraeuter;
 
     private static ulong TerrainVersionErhoehen(ReducerContext ctx, uint mapId)
@@ -440,23 +440,23 @@ public static partial class Module
         return neu;
     }
 
-    // Biom-Änderung durch die Simulation (Überweidung): sofort im Tick-lokalen Array sichtbar
-    // (bei Bedarf vorher kopiert - der Cache selbst wird nie verändert) und für BiomAenderungenSpeichern
-    // vorgemerkt. Die WorldTile-Zeile schreibt der Aufrufer.
-    private static void BiomAendern(KartenZustand k, int x, int y, byte biom)
+    // Boden-Änderung durch die Simulation (Überweidung): sofort im Tick-lokalen Array sichtbar
+    // (bei Bedarf vorher kopiert - der Cache selbst wird nie verändert) und für
+    // TerrainAenderungenSpeichern vorgemerkt. Die WorldTile-Zeile schreibt der Aufrufer.
+    private static void BodenAendern(KartenZustand k, int x, int y, byte boden)
     {
         int idx = x + y * WELT_BREITE;
-        if (BIOM_CACHE.TryGetValue(k.MapId, out var e) && ReferenceEquals(k.Biome, e.Biome))
-            k.Biome = (byte[])k.Biome.Clone();
-        k.Biome[idx] = biom;
-        k.BiomAenderungen.Add((idx, biom));
+        if (TERRAIN_CACHE.TryGetValue(k.MapId, out var e) && ReferenceEquals(k.Boeden, e.Boeden))
+            k.Boeden = (byte[])k.Boeden.Clone();
+        k.Boeden[idx] = boden;
+        k.BodenAenderungen.Add((idx, boden));
     }
 
-    // Kräutermenge durch die Simulation (Fressen): wie BiomAendern. Die
+    // Kräutermenge durch die Simulation (Fressen): wie BodenAendern. Die
     // WorldTile-Zeile schreibt der Aufrufer.
     private static void KraeuterAendern(KartenZustand k, int idx, byte menge)
     {
-        if (BIOM_CACHE.TryGetValue(k.MapId, out var e) && ReferenceEquals(k.Kraeuter, e.Kraeuter))
+        if (TERRAIN_CACHE.TryGetValue(k.MapId, out var e) && ReferenceEquals(k.Kraeuter, e.Kraeuter))
             k.Kraeuter = (byte[])k.Kraeuter.Clone();
         k.Kraeuter[idx] = menge;
         k.KraeuterAenderungen.Add((idx, menge));
@@ -466,27 +466,27 @@ public static partial class Module
     // Version ablegen, statt 65.536 Kacheln neu zu laden. Rollt die Transaktion zurück, passt
     // die Version nicht mehr und der nächste Tick lädt komplett neu.
     private static void TerrainAenderungenSpeichern(ReducerContext ctx, KartenZustand k) =>
-        TerrainCachePatchen(ctx, k.MapId, k.BiomAenderungen, k.KraeuterAenderungen);
+        TerrainCachePatchen(ctx, k.MapId, k.BodenAenderungen, k.KraeuterAenderungen);
 
-    private static void BiomCachePatchen(ReducerContext ctx, uint mapId, List<(int Idx, byte Biom)> aenderungen) =>
+    private static void BodenCachePatchen(ReducerContext ctx, uint mapId, List<(int Idx, byte Boden)> aenderungen) =>
         TerrainCachePatchen(ctx, mapId, aenderungen, null);
 
     // Die WorldTile-Zeilen sind schon geschrieben: Version erhöhen, Cache-Kopie patchen (nur das
     // geänderte Array wird kopiert). Jede Biom- oder Kräuteränderung muss hier oder über
     // TerrainVersionErhoehen laufen, sonst sehen die NPC-Ticks veraltetes Gelände.
     private static void TerrainCachePatchen(ReducerContext ctx, uint mapId,
-        List<(int Idx, byte Biom)>? biomAenderungen, List<(int Idx, byte Menge)>? kraeuterAenderungen)
+        List<(int Idx, byte Boden)>? bodenAenderungen, List<(int Idx, byte Menge)>? kraeuterAenderungen)
     {
-        bool biomNeu = biomAenderungen != null && biomAenderungen.Count > 0;
+        bool bodenNeu = bodenAenderungen != null && bodenAenderungen.Count > 0;
         bool kraeuterNeu = kraeuterAenderungen != null && kraeuterAenderungen.Count > 0;
-        if (!biomNeu && !kraeuterNeu) return;
+        if (!bodenNeu && !kraeuterNeu) return;
         ulong version = TerrainVersionErhoehen(ctx, mapId);
-        if (!BIOM_CACHE.TryGetValue(mapId, out var e) || e.Version != version - 1) return; // sonst lädt TerrainCache neu
-        var biome = e.Biome;
-        if (biomNeu)
+        if (!TERRAIN_CACHE.TryGetValue(mapId, out var e) || e.Version != version - 1) return; // sonst lädt TerrainCache neu
+        var boeden = e.Boeden;
+        if (bodenNeu)
         {
-            biome = (byte[])biome.Clone();
-            foreach (var (idx, biom) in biomAenderungen!) biome[idx] = biom;
+            boeden = (byte[])boeden.Clone();
+            foreach (var (idx, boden) in bodenAenderungen!) boeden[idx] = boden;
         }
         var kraeuter = e.Kraeuter;
         if (kraeuterNeu)
@@ -494,25 +494,12 @@ public static partial class Module
             kraeuter = (byte[])kraeuter.Clone();
             foreach (var (idx, menge) in kraeuterAenderungen!) kraeuter[idx] = menge;
         }
-        BIOM_CACHE[mapId] = new BiomCacheEintrag { Version = version, Biome = biome, Kraeuter = kraeuter };
+        TERRAIN_CACHE[mapId] = new TerrainCacheEintrag { Version = version, Boeden = boeden, Kraeuter = kraeuter };
     }
 
-    // Strand in Wassernähe bleibt Strand (Küste), überall sonst wird er wieder Ebene.
-    private static bool WasserInNaehe(byte[] biome, int x, int y)
-    {
-        for (int dy = -STRAND_WASSER_RADIUS; dy <= STRAND_WASSER_RADIUS; dy++)
-        for (int dx = -STRAND_WASSER_RADIUS; dx <= STRAND_WASSER_RADIUS; dx++)
-        {
-            int cx = x + dx, cy = y + dy;
-            if (cx < 0 || cx >= WELT_BREITE || cy < 0 || cy >= WELT_HOEHE) continue;
-            if (biome[cx + cy * WELT_BREITE] == (byte)Biom.Wasser) return true;
-        }
-        return false;
-    }
-
-    // Alle ERHOLUNG_TAKT Ticks: verödeter Strand, dessen Erholungszeit um ist, wird wieder Ebene (ohne Kräuter,
-    // die wachsen danach normal nach) und bleibt geschont (Schonung), bis sie einmal voll ist. Hat der Editor die Kachel inzwischen umgestaltet, verfällt
-    // der Eintrag nur.
+    // Alle ERHOLUNG_TAKT Ticks: kahlgefressene Erde, deren Erholungszeit um ist, wird wieder Gras (ohne
+    // Kräuter, die wachsen danach normal nach) und bleibt geschont (Schonung), bis es einmal voll ist.
+    // Hat der Editor die Kachel inzwischen umgestaltet, verfällt der Eintrag nur.
     private static void BodenErholen(ReducerContext ctx, long jetzt)
     {
         var faellig = new List<Erholung>();
@@ -520,37 +507,36 @@ public static partial class Module
             if (e.FaelligAbUs <= jetzt) faellig.Add(e);
         if (faellig.Count == 0) return;
 
-        var proKarte = new Dictionary<uint, List<(int Idx, byte Biom)>>();
+        var proKarte = new Dictionary<uint, List<(int Idx, byte Boden)>>();
         foreach (var e in faellig)
         {
             ctx.Db.Erholung.TileId.Delete(e.TileId);
             var tile = ctx.Db.WorldTile.TileId.Find(e.TileId);
-            if (tile == null || tile.Value.BiomTyp != (byte)Biom.Strand) continue;
+            if (tile == null || tile.Value.Boden != (byte)Boden.Erde) continue;
             var t = tile.Value;
-            if (WasserInNaehe(BiomKarte(ctx, t.MapId), t.X, t.Y)) continue; // Editor hat Wasser daneben gesetzt
-            t.BiomTyp = (byte)Biom.Ebene;
+            t.Boden = (byte)Boden.Gras;
             ctx.Db.WorldTile.TileId.Update(t);
             NachwachsenPlanen(ctx, e.TileId, jetzt);
             if (ctx.Db.Schonung.TileId.Find(e.TileId) == null) ctx.Db.Schonung.Insert(new Schonung { TileId = e.TileId });
             if (!proKarte.TryGetValue(t.MapId, out var liste)) proKarte[t.MapId] = liste = new();
-            liste.Add((t.X + t.Y * WELT_BREITE, t.BiomTyp));
+            liste.Add((t.X + t.Y * WELT_BREITE, t.Boden));
         }
-        foreach (var (mapId, liste) in proKarte) BiomCachePatchen(ctx, mapId, liste);
+        foreach (var (mapId, liste) in proKarte) BodenCachePatchen(ctx, mapId, liste);
     }
 
-    // Gleiche Regel wie IstBegehbar (BiomBegehbar), nur aus dem Cache bzw. der Tick-lokalen Kopie.
-    private static bool Begehbar(byte[] biome, int x, int y)
+    // Gleiche Regel wie IstBegehbar (BodenBegehbar), nur aus dem Cache bzw. der Tick-lokalen Kopie.
+    private static bool Begehbar(byte[] boeden, int x, int y)
     {
         if (x < 0 || x >= WELT_BREITE || y < 0 || y >= WELT_HOEHE) return false;
-        byte b = biome[x + y * WELT_BREITE];
-        return b == BIOM_UNBEKANNT || BiomBegehbar(b);
+        byte b = boeden[x + y * WELT_BREITE];
+        return b == BODEN_UNBEKANNT || BodenBegehbar(b);
     }
 
     // Ein NPC pro Kachel: belegt zählt NPCs je Kachel (x + y*WELT_BREITE, gesättigt bei 255);
     // null = Belegung ignorieren. Spieler zählen nicht. Steht ein NPC schon auf einer belegten
     // Kachel (Altbestand, Editor-Einzelplatzierung), darf er sie verlassen.
-    private static bool Frei(byte[] biome, byte[]? belegt, int x, int y) =>
-        Begehbar(biome, x, y) && (belegt == null || belegt[x + y * WELT_BREITE] == 0);
+    private static bool Frei(byte[] boeden, byte[]? belegt, int x, int y) =>
+        Begehbar(boeden, x, y) && (belegt == null || belegt[x + y * WELT_BREITE] == 0);
 
     private static void Belegen(byte[] belegt, int x, int y)
     {
@@ -616,8 +602,8 @@ public static partial class Module
     private sealed class KartenZustand
     {
         public uint         MapId;
-        public byte[]       Biome = Array.Empty<byte>(); // aus BiomKarte (Cache)
-        public List<(int Idx, byte Biom)> BiomAenderungen = new(); // Überweidung in diesem Tick
+        public byte[]       Boeden = Array.Empty<byte>(); // aus BodenKarte (Cache)
+        public List<(int Idx, byte Boden)> BodenAenderungen = new(); // Überweidung in diesem Tick
         public byte[]       Kraeuter = Array.Empty<byte>(); // aus KraeuterKarte (Cache)
         public List<(int Idx, byte Menge)> KraeuterAenderungen = new(); // gefressen in diesem Tick
         public byte[]       Belegt = new byte[WELT_BREITE * WELT_HOEHE]; // NPCs je Kachel (Frei/Belegen)
@@ -663,7 +649,7 @@ public static partial class Module
         var k = new KartenZustand
         {
             MapId            = mapId,
-            Biome            = BiomKarte(ctx, mapId),
+            Boeden           = BodenKarte(ctx, mapId),
             Kraeuter         = KraeuterKarte(ctx, mapId),
             Npcs             = npcs.ToArray(),
             Zustand          = new NpcZustand[n],
@@ -817,23 +803,22 @@ public static partial class Module
     private static void NpcsPlatzieren(ReducerContext ctx, uint mapId)
     {
         long jetzt = SimJetzt(ctx);
-        var biome = BiomKarte(ctx, mapId);
+        var boeden = BodenKarte(ctx, mapId);
         var belegt = BelegungLaden(ctx, mapId);
         foreach (var tile in ctx.Db.WorldTile.MapId.Filter(mapId))
         {
-            if (tile.BiomTyp == (byte)Biom.Wasser || tile.BiomTyp == (byte)Biom.Berg) continue;
-            if (belegt[tile.X + tile.Y * WELT_BREITE] != 0) continue;
+            if (!BodenBegehbar(tile.Boden) || belegt[tile.X + tile.Y * WELT_BREITE] != 0) continue;
 
-            float chance = NPC_SPAWN_CHANCE[tile.BiomTyp];
+            float chance = tile.BiomTyp < NPC_SPAWN_CHANCE.Length ? NPC_SPAWN_CHANCE[tile.BiomTyp] : 0f;
             if (chance <= 0f || ctx.Rng.NextDouble() >= chance) continue;
 
             byte art = ArtWuerfeln(ctx);
-            GruppeSpawnen(ctx, biome, belegt, mapId, art, tile.X, tile.Y, jetzt);
+            GruppeSpawnen(ctx, boeden, belegt, mapId, art, tile.X, tile.Y, jetzt);
         }
     }
 
     // Einzelgänger oder - bei GruppeMax > 1 - ein Rudel/eine Herde um (x, y) herum.
-    private static void GruppeSpawnen(ReducerContext ctx, byte[] biome, byte[] belegt, uint mapId, byte art, short x, short y, long jetzt)
+    private static void GruppeSpawnen(ReducerContext ctx, byte[] boeden, byte[] belegt, uint mapId, byte art, short x, short y, long jetzt)
     {
         var p = NPC_VERHALTEN[art];
         Belegen(belegt, x, y);
@@ -847,7 +832,7 @@ public static partial class Module
         short px = x, py = y;
         for (int m = 1; m < groesse; m++)
         {
-            if (!ZufaelligerSchritt(ctx, biome, belegt, px, py, out short mx, out short my)) break;
+            if (!ZufaelligerSchritt(ctx, boeden, belegt, px, py, out short mx, out short my)) break;
             Belegen(belegt, mx, my);
             NpcEinfuegen(ctx, mapId, art, mx, my, jetzt, verteilt: true, gruppeId: gruender.NpcId);
             px = mx; py = my;
@@ -1019,7 +1004,7 @@ public static partial class Module
         if (p.WandertBeiLeerlauf && ctx.Rng.NextDouble() < p.WanderChance)
         {
             var n = k.Npcs[i];
-            if (ZufaelligerSchritt(ctx, k.Biome, k.Belegt, n.PosX, n.PosY, out short wx, out short wy))
+            if (ZufaelligerSchritt(ctx, k.Boeden, k.Belegt, n.PosX, n.PosY, out short wx, out short wy))
             {
                 k.Aktionen[i] = (byte)Aktion.Wandern;
                 Bewegen(k, i, wx, wy);
@@ -1143,7 +1128,7 @@ public static partial class Module
                 double winkel = ctx.Rng.NextDouble() * Math.PI * 2;
                 int d = ctx.Rng.Next(STREIFZUG_MIN, STREIFZUG_MAX + 1);
                 int x = n.PosX + (int)(Math.Cos(winkel) * d), y = n.PosY + (int)(Math.Sin(winkel) * d);
-                if (!Begehbar(k.Biome, x, y)) continue;
+                if (!Begehbar(k.Boeden, x, y)) continue;
                 int wertung = abwaegen ? KraeuterUmZiel(k, x, y) : 0;
                 if (wertung <= besteWertung) continue;
                 besteWertung = wertung;
@@ -1157,7 +1142,7 @@ public static partial class Module
         Laufen(ctx, k, i, z.ZielX, z.ZielY, weg: false, sprint: false, jetzt);
         if (k.Npcs[i].PosX == n.PosX && k.Npcs[i].PosY == n.PosY)
         {
-            z.ZielX = 0; z.ZielY = 0; // festgefahren (Wasser/Berg im Weg) -> nächstes Mal neues Ziel
+            z.ZielX = 0; z.ZielY = 0; // festgefahren (Wasser/Fels im Weg) -> nächstes Mal neues Ziel
             k.ZustandGeaendert[i] = true;
         }
         return true;
@@ -1308,7 +1293,7 @@ public static partial class Module
             var n = k.Npcs[i];
             int abstand = Cheb(n.PosX, n.PosY, zx, zy);
             if (!weg && abstand <= (betreten ? 0 : 1)) break; // schon dran - nicht aufs Ziel treten
-            if (!SchrittRichtung(k.Biome, k.Belegt, n.PosX, n.PosY, zx, zy, weg, out short nx, out short ny)) break;
+            if (!SchrittRichtung(k.Boeden, k.Belegt, n.PosX, n.PosY, zx, zy, weg, out short nx, out short ny)) break;
             Bewegen(k, i, nx, ny);
         }
     }
@@ -1409,7 +1394,7 @@ public static partial class Module
     }
 
     private static bool ImWald(KartenZustand k, int x, int y) =>
-        x >= 0 && x < WELT_BREITE && y >= 0 && y < WELT_HOEHE && k.Biome[x + y * WELT_BREITE] == (byte)Biom.Wald;
+        x >= 0 && x < WELT_BREITE && y >= 0 && y < WELT_HOEHE && k.Boeden[x + y * WELT_BREITE] == (byte)Boden.Waldboden;
 
     private static void RudelzieleAufraeumen(long jetzt)
     {
@@ -1484,10 +1469,10 @@ public static partial class Module
         }
     }
 
-    // Frisst eine Kräutereinheit von der eigenen Kachel, falls vorhanden; ist eine Ebene danach kahl,
-    // verödet sie zu Strand (Wald verödet durch Fressen nicht). Verödeter Strand wird nach
-    // STRAND_ERHOLUNG_S wieder Ebene (Erholung/BodenErholen) - die verödet erst wieder, wenn sie
-    // einmal voll nachgewachsen ist (Schonung).
+    // Frisst eine Kräutereinheit von der eigenen Kachel, falls vorhanden; ist Gras danach kahl, wird
+    // der Boden Erde (Waldboden wird durch Fressen nicht kahl). Erde wird nach ERDE_ERHOLUNG_S wieder
+    // Gras (Erholung/BodenErholen) - das verödet erst wieder, wenn es einmal voll nachgewachsen ist
+    // (Schonung). Das Biom der Kachel bleibt dabei unverändert.
     private static bool KraeuterFressen(ReducerContext ctx, KartenZustand k, int i, long jetzt)
     {
         var n = k.Npcs[i];
@@ -1505,19 +1490,16 @@ public static partial class Module
         var t = tile.Value;
         t.KraeuterMenge--;
         KraeuterAendern(k, idx, t.KraeuterMenge);
-        // Überweidung: kahlgefressene Ebene wird Strand (dort wächst nichts). Wald nicht - die Bäume
-        // bleiben stehen.
-        if (t.KraeuterMenge == 0 && t.BiomTyp == (byte)Biom.Ebene && ctx.Db.Schonung.TileId.Find(tileId) == null)
+        // Überweidung: kahlgefressenes Gras wird Erde (dort wächst nichts, bis es sich erholt hat).
+        // Waldboden nicht - die Bäume bleiben stehen.
+        if (t.KraeuterMenge == 0 && t.Boden == (byte)Boden.Gras && ctx.Db.Schonung.TileId.Find(tileId) == null)
         {
-            t.BiomTyp = (byte)Biom.Strand;
-            t.Holz = Math.Min(t.Holz, HOLZ_MAX[t.BiomTyp]);
-            BiomAendern(k, n.PosX, n.PosY, t.BiomTyp);
-            if (t.BiomTyp == (byte)Biom.Strand && !WasserInNaehe(k.Biome, n.PosX, n.PosY))
-            {
-                var erholung = new Erholung { TileId = tileId, FaelligAbUs = jetzt + STRAND_ERHOLUNG_S * US_PRO_S };
-                if (ctx.Db.Erholung.TileId.Find(tileId) == null) ctx.Db.Erholung.Insert(erholung);
-                else ctx.Db.Erholung.TileId.Update(erholung);
-            }
+            t.Boden = (byte)Boden.Erde;
+            t.Holz = Math.Min(t.Holz, HOLZ_MAX[t.Boden]);
+            BodenAendern(k, n.PosX, n.PosY, t.Boden);
+            var erholung = new Erholung { TileId = tileId, FaelligAbUs = jetzt + ERDE_ERHOLUNG_S * US_PRO_S };
+            if (ctx.Db.Erholung.TileId.Find(tileId) == null) ctx.Db.Erholung.Insert(erholung);
+            else ctx.Db.Erholung.TileId.Update(erholung);
         }
         ctx.Db.WorldTile.TileId.Update(t);
         NachwachsenPlanen(ctx, tileId, jetzt);
@@ -1538,7 +1520,7 @@ public static partial class Module
         {
             if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r) continue;
             int x = n.PosX + dx, y = n.PosY + dy;
-            if (!Frei(k.Biome, k.Belegt, x, y)) continue; // dort frisst schon ein anderer
+            if (!Frei(k.Boeden, k.Belegt, x, y)) continue; // dort frisst schon ein anderer
             if (k.Kraeuter[x + y * WELT_BREITE] == 0) continue;
             fx = x; fy = y;
             return true;
@@ -1550,7 +1532,7 @@ public static partial class Module
     // Greedy ein-Kachel-Schritt Richtung (weg=false) oder von (weg=true) einem Ziel - bewusst
     // keine Pfadsuche. Annähern nur, wenn der Schritt die Distanz echt verringert; Fliehen
     // nimmt auch einen Schritt gleicher Distanz (seitlich ausweichen), aber nie einen näher ran.
-    private static bool SchrittRichtung(byte[] biome, byte[]? belegt, short x, short y, int zielX, int zielY,
+    private static bool SchrittRichtung(byte[] boeden, byte[]? belegt, short x, short y, int zielX, int zielY,
         bool weg, out short nx, out short ny)
     {
         nx = x; ny = y;
@@ -1567,7 +1549,7 @@ public static partial class Module
 
             int distZiel = Cheb(cx, cy, zielX, zielY);
             if (weg ? distZiel < aktuell : distZiel >= aktuell) continue;
-            if (!Frei(biome, belegt, cx, cy)) continue;
+            if (!Frei(boeden, belegt, cx, cy)) continue;
 
             int bewertung = weg ? distZiel : -distZiel; // größer ist immer besser
             if (!gefunden || bewertung > besteBewertung)
@@ -1579,7 +1561,7 @@ public static partial class Module
     }
 
     // Zufälliges begehbares Nachbarfeld (Reservoir-Auswahl, ohne Liste).
-    private static bool ZufaelligerSchritt(ReducerContext ctx, byte[] biome, byte[]? belegt, short x, short y, out short nx, out short ny)
+    private static bool ZufaelligerSchritt(ReducerContext ctx, byte[] boeden, byte[]? belegt, short x, short y, out short nx, out short ny)
     {
         nx = x; ny = y;
         int gesehen = 0;
@@ -1588,7 +1570,7 @@ public static partial class Module
         {
             if (ndx == 0 && ndy == 0) continue;
             int cx = x + ndx, cy = y + ndy;
-            if (!Frei(biome, belegt, cx, cy)) continue;
+            if (!Frei(boeden, belegt, cx, cy)) continue;
             gesehen++;
             if (ctx.Rng.Next(gesehen) == 0) { nx = (short)cx; ny = (short)cy; }
         }
@@ -1670,7 +1652,7 @@ public static partial class Module
             ulong neueGruppe = 0;
             for (int w = 0; w < p.Wurfgroesse; w++)
             {
-                if (!ZufaelligerSchritt(ctx, k.Biome, k.Belegt, npc.PosX, npc.PosY, out short kx, out short ky)) break; // kein freies Nachbarfeld: kein (weiteres) Junges
+                if (!ZufaelligerSchritt(ctx, k.Boeden, k.Belegt, npc.PosX, npc.PosY, out short kx, out short ky)) break; // kein freies Nachbarfeld: kein (weiteres) Junges
                 Belegen(k.Belegt, kx, ky);
                 if (abspalten && neueGruppe == 0)
                     neueGruppe = NpcEinfuegen(ctx, mapId, npc.Art, kx, ky, jetzt, verteilt: false, gruendetGruppe: true).NpcId;
@@ -1787,7 +1769,7 @@ public static partial class Module
     }
 
     // Fällige Kacheln wachsen um je eine Einheit Holz nach, Kräuter nur mit KRAEUTER_NACHWACHS_CHANCE
-    // (bis zum Biom-Maximum).
+    // (bis zum Maximum des Bodens).
     private static void RessourcenNachwachsen(ReducerContext ctx, long jetzt)
     {
         var faellig = new List<Nachwuchs>();
@@ -1801,8 +1783,8 @@ public static partial class Module
             if (tile == null) { ctx.Db.Nachwuchs.TileId.Delete(nw.TileId); continue; }
 
             var t = tile.Value;
-            byte maxK = t.BiomTyp < KRAEUTER_MAX.Length ? KRAEUTER_MAX[t.BiomTyp] : (byte)0;
-            byte maxH = t.BiomTyp < HOLZ_MAX.Length ? HOLZ_MAX[t.BiomTyp] : (byte)0;
+            byte maxK = t.Boden < KRAEUTER_MAX.Length ? KRAEUTER_MAX[t.Boden] : (byte)0;
+            byte maxH = t.Boden < HOLZ_MAX.Length ? HOLZ_MAX[t.Boden] : (byte)0;
             bool geaendert = false;
             if (t.KraeuterMenge < maxK && ctx.Rng.NextDouble() < KRAEUTER_NACHWACHS_CHANCE)
             {
@@ -1890,7 +1872,7 @@ public static partial class Module
         int n = Math.Clamp((int)anzahl, 1, 12);
 
         long jetzt = SimJetzt(ctx);
-        var biome = BiomKarte(ctx, mapId);
+        var boeden = BodenKarte(ctx, mapId);
         var belegt = BelegungLaden(ctx, mapId);
         Belegen(belegt, x, y); // der erste steht, wo geklickt wurde
         bool gruppe = n > 1 && NPC_VERHALTEN[art].GruppeMax > 1;
@@ -1899,7 +1881,7 @@ public static partial class Module
         short px = x, py = y;
         for (; gesetzt < n; gesetzt++)
         {
-            if (!ZufaelligerSchritt(ctx, biome, belegt, px, py, out short mx, out short my)) break;
+            if (!ZufaelligerSchritt(ctx, boeden, belegt, px, py, out short mx, out short my)) break;
             Belegen(belegt, mx, my);
             NpcEinfuegen(ctx, mapId, art, mx, my, jetzt, verteilt: true,
                 gruppeId: gruppe ? erster.NpcId : 0);

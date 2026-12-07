@@ -1,8 +1,8 @@
 import type { DbConnection } from "../module_bindings";
 import type { Npc as NpcRow, Player as PlayerRow, WorldTile as WorldTileRow } from "../module_bindings/types";
-import type { WorldGrid } from "../world";
+import { isWalkableBoden, type WorldGrid } from "../world";
 import type { Point } from "../logic/projection";
-import { isWalkableBiom, PredictedPosition, type Direction } from "../logic/movement";
+import { PredictedPosition, type Direction } from "../logic/movement";
 import { nearestInRange } from "../logic/combat";
 import { Emitter } from "./emitter";
 import { errorMessage } from "./errors";
@@ -67,9 +67,9 @@ export class WorldSession {
     return { x: this.local.x, y: this.local.y };
   }
 
-  /** Gleiche Regel wie IstBegehbar im Server: kein Wasser/Berg. */
+  /** Gleiche Regel wie IstBegehbar im Server: Boden weder Wasser noch Fels. */
   isWalkable(x: number, y: number): boolean {
-    return isWalkableBiom(this.worldGrid.getBiom(x, y));
+    return isWalkableBoden(this.worldGrid.getBoden(x, y));
   }
 
   // ---- Aktionen ----
@@ -182,6 +182,7 @@ export class WorldSession {
     if (row.mapId !== this.mapId) return;
     this.worldGrid.setTile(row.x, row.y, {
       biom: row.biomTyp,
+      boden: row.boden,
       kraeuter: row.kraeuterMenge,
       spiritStones: row.spiritStones,
       holz: row.holz,

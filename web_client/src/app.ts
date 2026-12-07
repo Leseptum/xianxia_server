@@ -2,7 +2,7 @@ import { tables, type DbConnection } from "./module_bindings";
 import type { Player as PlayerRow, Npc as NpcRow } from "./module_bindings/types";
 import { connect, clearCachedIdentity } from "./connection";
 import { sha256Hex } from "./sha256";
-import { loadWorld, biomColorCss, BIOM, type WorldGrid } from "./world";
+import { loadWorld, bodenColorCss, isWalkableBoden, type WorldGrid } from "./world";
 import { NPC_ART_NAMES, NPC_FARBEN } from "./npc";
 import { CONFIG } from "./config";
 
@@ -365,8 +365,7 @@ export function clamp(v: number, min: number, max: number): number {
 }
 
 function isWalkable(x: number, y: number): boolean {
-  const biom = game!.worldGrid.getBiom(Math.floor(x), Math.floor(y));
-  return biom !== null && biom !== BIOM.WASSER && biom !== BIOM.BERG;
+  return isWalkableBoden(game!.worldGrid.getBoden(Math.floor(x), Math.floor(y)));
 }
 
 // UX-only pre-check (button enabled/disabled) - the server's own range check in the
@@ -440,11 +439,11 @@ function drawWorld(): void {
     const worldY = startY + j;
     for (let i = 0; i <= cols; i++) {
       const worldX = startX + i;
-      const biom = worldGrid.getBiom(worldX, worldY);
-      if (biom === null) continue;
+      const boden = worldGrid.getBoden(worldX, worldY);
+      if (boden === null) continue;
       const screenX = (worldX - camX) * CONFIG.TILE_SIZE;
       const screenY = (worldY - camY) * CONFIG.TILE_SIZE;
-      ctx.fillStyle = biomColorCss(biom);
+      ctx.fillStyle = bodenColorCss(boden);
       ctx.fillRect(screenX, screenY, CONFIG.TILE_SIZE, CONFIG.TILE_SIZE);
     }
   }

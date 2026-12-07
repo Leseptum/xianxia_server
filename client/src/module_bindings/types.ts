@@ -236,6 +236,7 @@ export const WorldTile = __t.object("WorldTile", {
   x: __t.i16(),
   y: __t.i16(),
   biomTyp: __t.u8(),
+  boden: __t.u8(),
   noiseWert: __t.f32(),
   kraeuterMenge: __t.u8(),
   spiritStones: __t.u8(),

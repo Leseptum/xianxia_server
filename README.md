@@ -13,7 +13,7 @@ Ein 2D Multiplayer-RPG im Xianxia/Kultivierungs-Stil.
 
 - Multiplayer über SpacetimeDB — Positions-Updates laufen live über WebSocket-Subscriptions (offizielles SDK, kein Polling), im Spielclient mit Interpolation zwischen den Updates
 - Weltkarte von oben (Phaser-Tilemap, aufrechte Figuren nach Tiefe sortiert), Kamera folgt dem Spieler, Zoom per Mausrad
-- Prozedural generierte Welt (Wasser, Strand, Ebene, Wald, Berg, Schnee)
+- Prozedural generierte Welt: Biome (Wasser, Strand, Ebene, Wald, Berg, Schnee, Wüste, Sumpf) aus dem Generator, dazu pro Kachel ein Boden (Wasser, Sand, Gras, Waldboden, Fels, Schnee, Schlamm, Erde), der Begehbarkeit und Ressourcen bestimmt
 - Qi-Kultivierungssystem mit Durchbruch-Mechanik
 - Login & Registrierung mit SHA256-Passwort-Hashing
 - NPCs (Hasen und Wölfe) bevölkern die Karte, bewegen sich per Server-Tick und sind angreifbar (HP-basiert, kein Respawn/Loot bisher)

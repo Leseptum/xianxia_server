@@ -23,6 +23,35 @@ public static partial class Module
     }
     private const byte BIOM_MAX = (byte)Biom.Sumpf; // höchster gültiger Biom-Wert
 
+    // Jede Kachel hat ein Biom (Generatorwert: aus welcher Landschaft sie stammt, ändert sich im
+    // Spiel nicht) und einen Boden. Der Boden bestimmt Begehbarkeit (BodenBegehbar) und Ressourcen
+    // (KRAEUTER_MAX/HOLZ_MAX in Npcs.cs); Überweidung und Editor ändern nur ihn.
+    public enum Boden : byte
+    {
+        Wasser    = 0,
+        Sand      = 1, // Strand und Wüste
+        Gras      = 2,
+        Waldboden = 3,
+        Fels      = 4,
+        Schnee    = 5,
+        Schlamm   = 6,
+        Erde      = 7  // kahlgefressenes Gras, wird wieder Gras (BodenErholen)
+    }
+    private const byte BODEN_MAX = (byte)Boden.Erde; // höchster gültiger Boden-Wert
+
+    // Boden, mit dem eine Kachel eines Bioms angelegt wird (Init/KarteSpeichern), indiziert nach Biom.
+    private static readonly byte[] BODEN_FUER_BIOM =
+    {
+        (byte)Boden.Wasser,    // Wasser
+        (byte)Boden.Sand,      // Strand
+        (byte)Boden.Gras,      // Ebene
+        (byte)Boden.Waldboden, // Wald
+        (byte)Boden.Fels,      // Berg
+        (byte)Boden.Schnee,    // Schnee
+        (byte)Boden.Sand,      // Wüste
+        (byte)Boden.Schlamm,   // Sumpf
+    };
+
     // TileId ist ein globaler Schlüssel = (MapId << 32) | (x + y*Breite), siehe WorldTileId() -
     // damit bleibt die Kachel-Suche ein einfacher Einzelspalten-.Find() (O(1)) über mehrere
     // Karten hinweg, ohne auf einen mehrspaltigen Index angewiesen zu sein (dessen
@@ -34,7 +63,8 @@ public static partial class Module
         [SpacetimeDB.Index.BTree] public uint MapId;
         public short  X;
         public short  Y;
-        public byte   BiomTyp;
+        public byte   BiomTyp;     // Biom (Generatorwert)
+        public byte   Boden;       // Boden: Begehbarkeit und Ressourcen
         public float  NoiseWert;
         public byte   KraeuterMenge;
         public byte   SpiritStones;
@@ -199,23 +229,25 @@ public static partial class Module
     private static ulong WorldTileId(uint mapId, int x, int y) =>
         ((ulong)mapId << 32) | (uint)(x + y * WELT_BREITE);
 
-    // Einzige Quelle der Wahrheit für "kann hier etwas stehen": kein Wasser/Berg (BiomBegehbar).
-    // Genutzt von UpdatePosition und SpawnPunkt; die NPC-Ticks prüfen dieselbe Regel über den
-    // Biom-Cache (Begehbar, Npcs.cs). Eine nicht existente Kachel gilt als begehbar.
+    // Einzige Quelle der Wahrheit für "kann hier etwas stehen": Boden weder Wasser noch Fels
+    // (BodenBegehbar). Genutzt von UpdatePosition und SpawnPunkt; die NPC-Ticks prüfen dieselbe Regel
+    // über den Terrain-Cache (Begehbar, Npcs.cs). Eine nicht existente Kachel gilt als begehbar.
     private static bool IstBegehbar(ReducerContext ctx, uint mapId, int x, int y)
     {
         var tile = ctx.Db.WorldTile.TileId.Find(WorldTileId(mapId, x, y));
-        return tile == null || BiomBegehbar(tile.Value.BiomTyp);
+        return tile == null || BodenBegehbar(tile.Value.Boden);
     }
 
-    // Die eigentliche Regel - auch vom Biom-Cache der NPC-Ticks (Npcs.cs, Begehbar) genutzt.
-    private static bool BiomBegehbar(byte biom) => biom != (byte)Biom.Wasser && biom != (byte)Biom.Berg;
+    // Die eigentliche Regel - auch vom Terrain-Cache der NPC-Ticks (Npcs.cs, Begehbar) genutzt.
+    private static bool BodenBegehbar(byte boden) => boden != (byte)Boden.Wasser && boden != (byte)Boden.Fels;
+
+    private static byte BodenFuerBiom(byte biom) => biom < BODEN_FUER_BIOM.Length ? BODEN_FUER_BIOM[biom] : (byte)Boden.Gras;
 
     // Spawnpunkt für neue Spieler: das nächste begehbare Feld zur Kartenmitte, gesucht in
     // wachsenden Chebyshev-Ringen (Radius 0, 1, 2, ...) - deterministisch, damit alle Spieler
     // einer Karte am selben Punkt starten. Die Kartenmitte kann Wasser/Berg sein (beim alten
     // Generator mit Seed 42 war sie es), ein fester Spawn dort ließ neue Spieler festsitzen.
-    // Findet sich gar nichts Begehbares (nur Wasser/Berg), bleibt es bei der Mitte.
+    // Findet sich gar nichts Begehbares (nur Wasser/Fels), bleibt es bei der Mitte.
     private static (int X, int Y) SpawnPunkt(ReducerContext ctx, uint mapId)
     {
         int mx = WELT_BREITE / 2, my = WELT_HOEHE / 2;
@@ -373,21 +405,22 @@ public static partial class Module
             ctx.Db.EditorSession.Insert(new EditorSession { Owner = ctx.Sender, Authorized = authorized });
     }
 
+    // Editor: Boden und Ressourcen einer Kachel setzen. Das Biom bleibt (Generatorwert).
     [SpacetimeDB.Reducer]
-    public static void EditTile(ReducerContext ctx, uint mapId, short x, short y, byte biomTyp,
+    public static void EditTile(ReducerContext ctx, uint mapId, short x, short y, byte boden,
         byte kraeuterMenge, byte spiritStones, byte holz, byte erz)
     {
         if (!EditorAuthorized(ctx)) return;
 
         if (x < 0 || x >= WELT_BREITE || y < 0 || y >= WELT_HOEHE) return;
-        if (biomTyp > BIOM_MAX) return;
+        if (boden > BODEN_MAX) return;
 
         var tile = ctx.Db.WorldTile.TileId.Find(WorldTileId(mapId, x, y));
         if (tile == null) return;
         var t = tile.Value;
-        bool biomGeaendert = t.BiomTyp != biomTyp;
+        bool bodenGeaendert = t.Boden != boden;
         bool kraeuterGeaendert = t.KraeuterMenge != kraeuterMenge;
-        t.BiomTyp       = biomTyp;
+        t.Boden         = boden;
         t.KraeuterMenge = kraeuterMenge;
         t.SpiritStones  = spiritStones;
         t.Holz          = holz;
@@ -397,20 +430,20 @@ public static partial class Module
         ctx.Db.Schonung.TileId.Delete(t.TileId);
         int idx = x + y * WELT_BREITE; // Terrain-Cache der NPC-Ticks nachziehen
         TerrainCachePatchen(ctx, mapId,
-            biomGeaendert ? new List<(int, byte)> { (idx, biomTyp) } : null,
+            bodenGeaendert ? new List<(int, byte)> { (idx, boden) } : null,
             kraeuterGeaendert ? new List<(int, byte)> { (idx, kraeuterMenge) } : null);
     }
 
-    // Editor: Rechteck (x0..x1, y0..y1, inklusive, beliebige Ecken) auf ein Biom mit festen
-    // Ressourcen setzen - wie EditTile, aber für große Flächen in einer Transaktion (eine ganze
+    // Editor: Rechteck (x0..x1, y0..y1, inklusive, beliebige Ecken) auf einen Boden mit festen
+    // Ressourcen setzen (das Biom bleibt) - wie EditTile, aber für große Flächen in einer Transaktion (eine ganze
     // Karte dauert wenige Sekunden). Offene Nachwuchs-Einträge der Kacheln werden gelöscht, damit
     // die gesetzten Mengen nicht gleich wieder anwachsen.
     [SpacetimeDB.Reducer]
     public static void KachelRechteckSetzen(ReducerContext ctx, uint mapId, short x0, short y0, short x1, short y1,
-        byte biomTyp, byte kraeuterMenge, byte spiritStones, byte holz, byte erz)
+        byte boden, byte kraeuterMenge, byte spiritStones, byte holz, byte erz)
     {
         if (!EditorAuthorized(ctx)) return;
-        if (biomTyp > BIOM_MAX) return;
+        if (boden > BODEN_MAX) return;
         if (ctx.Db.WorldMeta.MapId.Find(mapId) == null) return;
 
         int xa = Math.Clamp((int)Math.Min(x0, x1), 0, WELT_BREITE - 1), xb = Math.Clamp((int)Math.Max(x0, x1), 0, WELT_BREITE - 1);
@@ -423,9 +456,9 @@ public static partial class Module
             var tile = ctx.Db.WorldTile.TileId.Find(id);
             if (tile == null) continue;
             var t = tile.Value;
-            if (t.BiomTyp == biomTyp && t.KraeuterMenge == kraeuterMenge && t.SpiritStones == spiritStones
+            if (t.Boden == boden && t.KraeuterMenge == kraeuterMenge && t.SpiritStones == spiritStones
                 && t.Holz == holz && t.Erz == erz) continue;
-            t.BiomTyp       = biomTyp;
+            t.Boden         = boden;
             t.KraeuterMenge = kraeuterMenge;
             t.SpiritStones  = spiritStones;
             t.Holz          = holz;
@@ -436,40 +469,8 @@ public static partial class Module
             ctx.Db.Schonung.TileId.Delete(id);
             gesetzt++;
         }
-        if (gesetzt > 0) TerrainVersionErhoehen(ctx, mapId); // Terrain-Cache (Biom + Kräuter) neu laden
-        Log.Info($"Karte {mapId}: Editor setzt {gesetzt} Kacheln ({xa},{ya})-({xb},{yb}) auf {(Biom)biomTyp}.");
-    }
-
-    // Editor: jeder Strand ohne Wasser im Umkreis STRAND_WASSER_RADIUS wird sofort Ebene (ohne
-    // Kräuter, die wachsen normal nach) - für Strand, der vor der Erholungsregel verödet ist, und
-    // breite Strände aus der Weltgenerierung. Küstenstrand bleibt. Die neue Ebene ist geschont
-    // (Schonung) wie erholter Strand.
-    [SpacetimeDB.Reducer]
-    public static void StrandZuEbene(ReducerContext ctx, uint mapId)
-    {
-        if (!EditorAuthorized(ctx)) return;
-        if (ctx.Db.WorldMeta.MapId.Find(mapId) == null) return;
-        long jetzt = SimJetzt(ctx);
-        var biome = BiomKarte(ctx, mapId);
-        var ziele = new List<WorldTile>();
-        foreach (var t in ctx.Db.WorldTile.MapId.Filter(mapId))
-            if (t.BiomTyp == (byte)Biom.Strand && !WasserInNaehe(biome, t.X, t.Y)) ziele.Add(t);
-        var aenderungen = new List<(int Idx, byte Biom)>();
-        var kraeuter = new List<(int Idx, byte Menge)>();
-        foreach (var alt in ziele)
-        {
-            var t = alt;
-            t.BiomTyp = (byte)Biom.Ebene;
-            t.KraeuterMenge = 0;
-            ctx.Db.WorldTile.TileId.Update(t);
-            ctx.Db.Erholung.TileId.Delete(t.TileId);
-            if (ctx.Db.Schonung.TileId.Find(t.TileId) == null) ctx.Db.Schonung.Insert(new Schonung { TileId = t.TileId });
-            NachwachsenPlanen(ctx, t.TileId, jetzt);
-            aenderungen.Add((t.X + t.Y * WELT_BREITE, t.BiomTyp));
-            if (alt.KraeuterMenge != 0) kraeuter.Add((t.X + t.Y * WELT_BREITE, 0));
-        }
-        TerrainCachePatchen(ctx, mapId, aenderungen, kraeuter);
-        Log.Info($"Karte {mapId}: Editor macht {ziele.Count} Strandkacheln abseits des Wassers zu Ebene.");
+        if (gesetzt > 0) TerrainVersionErhoehen(ctx, mapId); // Terrain-Cache (Boden + Kräuter) neu laden
+        Log.Info($"Karte {mapId}: Editor setzt {gesetzt} Kacheln ({xa},{ya})-({xb},{yb}) auf {(Boden)boden}.");
     }
 
     // Editor: entfernt alle NPCs einer Karte samt Beobachtungszeilen. Spieler und Gelände bleiben.
@@ -587,6 +588,7 @@ public static partial class Module
                 X             = (short)x,
                 Y             = (short)y,
                 BiomTyp       = kacheln[o],
+                Boden         = BodenFuerBiom(kacheln[o]),
                 NoiseWert     = hoehen == null ? 0f : (float)hoehen[i],
                 KraeuterMenge = kacheln[o + 1],
                 SpiritStones  = kacheln[o + 2],

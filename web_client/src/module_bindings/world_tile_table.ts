@@ -16,6 +16,7 @@ export default __t.row({
   x: __t.i16(),
   y: __t.i16(),
   biomTyp: __t.u8().name("biom_typ"),
+  boden: __t.u8(),
   noiseWert: __t.f32().name("noise_wert"),
   kraeuterMenge: __t.u8().name("kraeuter_menge"),
   spiritStones: __t.u8().name("spirit_stones"),

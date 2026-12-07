@@ -1,26 +1,26 @@
 import * as Phaser from "phaser";
-import { BIOM, biomColorCss } from "../world";
+import { BODEN, bodenColorCss } from "../world";
 
 // Programmatisch erzeugte Platzhalter-Grafiken - keine Asset-Dateien. Werden einmal in der
 // BootScene angelegt und über die Keys unten von allen Szenen benutzt.
 
 export const TEXTURES = {
-  biomeTiles: "biome-tiles",
+  bodenTiles: "boden-tiles",
   player: "player",
   creature: "creature",
   ring: "ring",
 } as const;
 
-export const BIOM_COUNT = 8; // Biom-Enum in Lib.cs: Wasser..Sumpf = 0..7
+export const BODEN_COUNT = 8; // Boden-Enum in Lib.cs: Wasser..Erde = 0..7
 
 // 1 px Rand + 2 px Abstand zwischen den Tiles im Tileset, damit lineares Texture-Filtering bei
 // gebrochenem Zoom keine Farbe des Nachbar-Tiles in den Rand blutet.
 export const TILESET_MARGIN = 1;
 export const TILESET_SPACING = 2;
 
-/** Biom-Byte -> Tile-Index im Tileset (1:1). Unbekannte Werte -> leeres Tile. */
-export function tileIndexForBiom(biom: number | null): number {
-  return biom !== null && biom >= 0 && biom < BIOM_COUNT ? biom : -1;
+/** Boden-Byte -> Tile-Index im Tileset (1:1). Unbekannte Werte -> leeres Tile. */
+export function tileIndexForBoden(boden: number | null): number {
+  return boden !== null && boden >= 0 && boden < BODEN_COUNT ? boden : -1;
 }
 
 /** Ursprung (Fußpunkt) der Figuren-Texturen, relativ - damit die Füße auf der Kachelmitte stehen. */
@@ -42,20 +42,20 @@ export function createPlaceholderTextures(scene: Phaser.Scene, tileWidth: number
  * fremde Farbe in die Tile-Kante, und es entstehen keine Haarlinien-Lücken zwischen Tiles.
  */
 function createBiomeTileset(scene: Phaser.Scene, w: number, h: number): void {
-  const width = TILESET_MARGIN * 2 + BIOM_COUNT * w + (BIOM_COUNT - 1) * TILESET_SPACING;
+  const width = TILESET_MARGIN * 2 + BODEN_COUNT * w + (BODEN_COUNT - 1) * TILESET_SPACING;
   const height = TILESET_MARGIN * 2 + h;
-  const tex = scene.textures.createCanvas(TEXTURES.biomeTiles, width, height);
-  if (!tex) throw new Error("Konnte Biom-Tileset-Textur nicht anlegen.");
+  const tex = scene.textures.createCanvas(TEXTURES.bodenTiles, width, height);
+  if (!tex) throw new Error("Konnte Boden-Tileset-Textur nicht anlegen.");
   const ctx = tex.getContext();
 
-  for (let biom = 0; biom < BIOM_COUNT; biom++) {
-    const ox = TILESET_MARGIN + biom * (w + TILESET_SPACING);
+  for (let boden = 0; boden < BODEN_COUNT; boden++) {
+    const ox = TILESET_MARGIN + boden * (w + TILESET_SPACING);
     const oy = TILESET_MARGIN;
 
-    ctx.fillStyle = biomColorCss(biom);
+    ctx.fillStyle = bodenColorCss(boden);
     ctx.fillRect(ox - 1, oy - 1, w + 2, h + 2);
 
-    drawBiomeDetail(ctx, biom, ox, oy, w, h);
+    drawBodenDetail(ctx, boden, ox, oy, w, h);
 
     // Dezente Kante unten/rechts -> das Gitter bleibt lesbar.
     ctx.fillStyle = "rgba(0,0,0,0.12)";
@@ -66,16 +66,16 @@ function createBiomeTileset(scene: Phaser.Scene, w: number, h: number): void {
   tex.refresh();
 }
 
-/** Ein paar deterministische Sprenkel pro Biom, damit die Flächen nicht völlig flach wirken. */
-function drawBiomeDetail(
+/** Ein paar deterministische Sprenkel pro Boden, damit die Flächen nicht völlig flach wirken. */
+function drawBodenDetail(
   ctx: CanvasRenderingContext2D,
-  biom: number,
+  boden: number,
   ox: number,
   oy: number,
   w: number,
   h: number
 ): void {
-  let seed = 1 + biom * 7919;
+  let seed = 1 + boden * 7919;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const speckle = (count: number, color: string, sw: number, sh: number) => {
     ctx.fillStyle = color;
@@ -86,33 +86,34 @@ function drawBiomeDetail(
     }
   };
 
-  switch (biom) {
-    case BIOM.WASSER:
+  switch (boden) {
+    case BODEN.WASSER:
       speckle(5, "rgba(255,255,255,0.28)", 6, 1); // Wellen
       break;
-    case BIOM.STRAND:
-      speckle(10, "rgba(150,120,60,0.35)", 1, 1);
+    case BODEN.SAND:
+      speckle(8, "rgba(160,120,50,0.4)", 3, 1); // Dünenkämme
+      speckle(6, "rgba(255,240,190,0.4)", 1, 1);
       break;
-    case BIOM.EBENE:
+    case BODEN.GRAS:
       speckle(9, "rgba(60,120,40,0.45)", 2, 1); // Grasbüschel
       break;
-    case BIOM.WALD:
+    case BODEN.WALDBODEN:
       speckle(5, "rgba(15,60,25,0.6)", 5, 3); // Baumkronen
       break;
-    case BIOM.BERG:
+    case BODEN.FELS:
       speckle(6, "rgba(70,70,75,0.6)", 4, 2);
       speckle(4, "rgba(205,205,210,0.5)", 3, 1);
       break;
-    case BIOM.SCHNEE:
+    case BODEN.SCHNEE:
       speckle(7, "rgba(170,180,205,0.5)", 2, 1);
       break;
-    case BIOM.WUESTE:
-      speckle(8, "rgba(160,110,40,0.45)", 3, 1); // Dünenkämme
-      speckle(4, "rgba(255,235,180,0.4)", 2, 1);
-      break;
-    case BIOM.SUMPF:
+    case BODEN.SCHLAMM:
       speckle(4, "rgba(40,80,110,0.55)", 6, 2); // Wasserlachen
       speckle(6, "rgba(40,80,40,0.6)", 1, 3); // Schilf
+      break;
+    case BODEN.ERDE:
+      speckle(7, "rgba(90,60,30,0.55)", 3, 2); // Erdklumpen
+      speckle(3, "rgba(120,160,70,0.35)", 1, 1); // letzte Halme
   }
 }
 

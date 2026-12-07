@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BIOM } from "../world";
-import { directionFromKeys, isWalkableBiom, PredictedPosition, type DirectionKeys } from "./movement";
+import { directionFromKeys, PredictedPosition, type DirectionKeys } from "./movement";
 
 const NONE: DirectionKeys = { up: false, down: false, left: false, right: false };
 
@@ -20,18 +19,6 @@ describe("directionFromKeys", () => {
     expect(directionFromKeys({ up: true, down: true, left: true, right: true })).toEqual({ dx: -1, dy: 0 });
     expect(directionFromKeys({ ...NONE, up: true, right: true })).toEqual({ dx: 1, dy: 0 });
     expect(directionFromKeys({ ...NONE, up: true, down: true })).toEqual({ dx: 0, dy: -1 });
-  });
-});
-
-describe("isWalkableBiom", () => {
-  it("blocks water and mountains (Lib.cs IstBegehbar) and out-of-map (null)", () => {
-    expect(isWalkableBiom(BIOM.WASSER)).toBe(false);
-    expect(isWalkableBiom(BIOM.BERG)).toBe(false);
-    expect(isWalkableBiom(null)).toBe(false);
-  });
-
-  it("allows every other biome", () => {
-    for (const b of [BIOM.STRAND, BIOM.EBENE, BIOM.WALD, BIOM.SCHNEE]) expect(isWalkableBiom(b)).toBe(true);
   });
 });
 

@@ -255,14 +255,14 @@
   border-color: #fff;
 }
 
-#biom-palette,
+#boden-palette,
 #npc-palette {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
 
-.biom-swatch,
+.boden-swatch,
 .npc-swatch {
   padding: 0.5rem;
   border-radius: 4px;
@@ -273,7 +273,7 @@
   cursor: pointer;
 }
 
-.biom-swatch.selected,
+.boden-swatch.selected,
 .npc-swatch.selected {
   border-color: #fff;
 }

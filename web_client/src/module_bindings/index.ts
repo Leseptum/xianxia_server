@@ -57,7 +57,6 @@ import SetEditorPasswordReducer from "./set_editor_password_reducer";
 import SimulationPausierenReducer from "./simulation_pausieren_reducer";
 import SpielerLoeschenReducer from "./spieler_loeschen_reducer";
 import SpielerVerschiebenReducer from "./spieler_verschieben_reducer";
-import StrandZuEbeneReducer from "./strand_zu_ebene_reducer";
 import UpdatePositionReducer from "./update_position_reducer";
 import ZeitrafferSetzenReducer from "./zeitraffer_setzen_reducer";
 
@@ -264,7 +263,6 @@ const reducersSchema = __reducers(
   __reducerSchema("simulation_pausieren", SimulationPausierenReducer),
   __reducerSchema("spieler_loeschen", SpielerLoeschenReducer),
   __reducerSchema("spieler_verschieben", SpielerVerschiebenReducer),
-  __reducerSchema("strand_zu_ebene", StrandZuEbeneReducer),
   __reducerSchema("update_position", UpdatePositionReducer),
   __reducerSchema("zeitraffer_setzen", ZeitrafferSetzenReducer),
 );
