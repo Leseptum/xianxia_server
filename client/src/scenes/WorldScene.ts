@@ -1,20 +1,14 @@
 import * as Phaser from "phaser";
 import { CONFIG } from "../config";
-import type {
-  Gebaeude as GebaeudeRow,
-  Npc as NpcRow,
-  Player as PlayerRow,
-  Siedlung as SiedlungRow,
-} from "../module_bindings/types";
+import type { Npc as NpcRow, Player as PlayerRow } from "../module_bindings/types";
 import type { GameClient } from "../net/GameClient";
 import type { WorldSession } from "../net/WorldSession";
 import { directionFromKeys } from "../logic/movement";
 import { chebyshev } from "../logic/interpolation";
 import { mapBounds, tileToWorld, type TileMetrics, type Point } from "../logic/projection";
-import { NPC_ART_NAMES, NPC_KATEGORIE_FARBEN } from "../npc";
+import { NPC_ART_NAMES, NPC_FARBEN } from "../npc";
 import { createGround, type Ground } from "../view/ground";
 import { EntityView, type EntityStyle } from "../view/EntityView";
-import { BuildingView } from "../view/BuildingView";
 import { TEXTURES } from "../view/textures";
 import { SCENES, type WorldSceneData } from "./keys";
 
@@ -22,23 +16,13 @@ const METRICS: TileMetrics = { tileWidth: CONFIG.TILE_WIDTH, tileHeight: CONFIG.
 // Kamera zielt ~eine halbe Figurenhöhe über den Fußpunkt, damit die Figur mittig im Bild steht.
 const CAMERA_OFFSET_Y = 20;
 
-// Farben wie web_client (eigener Spieler gelb, andere magenta, NPCs nach Kategorie).
+// Farben wie web_client (eigener Spieler gelb, andere magenta, NPCs nach Art).
 const LOCAL_STYLE: EntityStyle = { texture: TEXTURES.player, tint: 0xffd23c, ring: 0xffd23c, depthBias: 0.5 };
 const REMOTE_STYLE: EntityStyle = { texture: TEXTURES.player, tint: 0xc850dc };
-const npcStyle = (kategorie: number): EntityStyle => ({
+const npcStyle = (art: number): EntityStyle => ({
   texture: TEXTURES.creature,
-  tint: Phaser.Display.Color.HexStringToColor(NPC_KATEGORIE_FARBEN[kategorie] ?? "#ffffff").color,
+  tint: Phaser.Display.Color.HexStringToColor(NPC_FARBEN[art] ?? "#ffffff").color,
 });
-
-const SETTLEMENT_LABEL_STYLE: Phaser.Types.GameObjects.Text.TextStyle = {
-  fontFamily: "system-ui, sans-serif",
-  fontSize: "16px",
-  fontStyle: "bold",
-  color: "#ffe9a8",
-  stroke: "#000000",
-  strokeThickness: 4,
-  resolution: 2,
-};
 
 type HeldKeys = Record<"up" | "down" | "left" | "right", Phaser.Input.Keyboard.Key[]>;
 
@@ -53,8 +37,6 @@ export class WorldScene extends Phaser.Scene {
   private ground!: Ground;
   private readonly playerViews = new Map<bigint, EntityView>();
   private readonly npcViews = new Map<bigint, EntityView>();
-  private readonly buildingViews = new Map<bigint, BuildingView>();
-  private readonly settlementLabels = new Map<bigint, Phaser.GameObjects.Text>();
   private heldKeys!: HeldKeys;
   private lastStepAt = -Infinity;
   private following = false;
@@ -68,8 +50,6 @@ export class WorldScene extends Phaser.Scene {
     this.session = data.session;
     this.playerViews.clear();
     this.npcViews.clear();
-    this.buildingViews.clear();
-    this.settlementLabels.clear();
     this.lastStepAt = -Infinity;
     this.following = false;
   }
@@ -80,8 +60,6 @@ export class WorldScene extends Phaser.Scene {
     const now = performance.now();
     for (const row of this.session.players.values()) this.upsertPlayer(row, now);
     for (const row of this.session.npcs.values()) this.upsertNpc(row, now);
-    for (const row of this.session.gebaeude.values()) this.upsertBuilding(row);
-    for (const row of this.session.siedlungen.values()) this.upsertSettlement(row);
 
     const ev = this.session.events;
     const unsubscribe = [
@@ -91,21 +69,6 @@ export class WorldScene extends Phaser.Scene {
       ev.on("npcRemoved", (id) => this.removeView(this.npcViews, id)),
       ev.on("tileChanged", (x, y) => this.ground.refreshTile(x, y)),
       ev.on("localMoved", (pos, correction) => this.moveLocalView(pos, correction)),
-      ev.on("gebaeudeChanged", (row) => this.upsertBuilding(row)),
-      ev.on("gebaeudeRemoved", (id) => {
-        this.buildingViews.get(id)?.destroy();
-        this.buildingViews.delete(id);
-      }),
-      ev.on("siedlungChanged", (row) => this.upsertSettlement(row)),
-      ev.on("siedlungRemoved", (id) => {
-        this.settlementLabels.get(id)?.destroy();
-        this.settlementLabels.delete(id);
-      }),
-      // Sippe bekannt/geändert -> Farbe/Beschriftung ihrer Mitglieder auffrischen.
-      ev.on("sippeChanged", (sippe) => {
-        const now = performance.now();
-        for (const npc of this.session.npcs.values()) if (npc.sippeId === sippe.sippeId) this.upsertNpc(npc, now);
-      }),
     ];
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => unsubscribe.forEach((off) => off()));
 
@@ -137,7 +100,6 @@ export class WorldScene extends Phaser.Scene {
     const showLabels = this.cameras.main.zoom >= CONFIG.LABEL_MIN_ZOOM;
     for (const view of this.playerViews.values()) view.update(now, showLabels);
     for (const view of this.npcViews.values()) view.update(now, showLabels);
-    for (const view of this.buildingViews.values()) view.setLabelVisible(showLabels);
   }
 
   // ---- Figuren ----
@@ -162,39 +124,14 @@ export class WorldScene extends Phaser.Scene {
   private upsertNpc(row: NpcRow, now: number): void {
     let view = this.npcViews.get(row.npcId);
     if (!view) {
-      view = new EntityView(this, METRICS, row.posX, row.posY, npcStyle(row.kategorie), "");
+      view = new EntityView(this, METRICS, row.posX, row.posY, npcStyle(row.art), "");
       this.npcViews.set(row.npcId, view);
     } else {
       view.moveTo(row.posX, row.posY, now, CONFIG.NPC_MOVE_MS, CONFIG.SNAP_DISTANCE);
     }
-    // Sippenmitglieder in der Farbe ihrer Sippe, mit Sippenname in der Beschriftung.
-    const sippe = row.sippeId !== 0n ? this.session.sippen.get(row.sippeId) : undefined;
-    view.setTint(sippe ? sippe.farbe : npcStyle(row.kategorie).tint);
     const art = NPC_ART_NAMES[row.art] ?? `Art ${row.art}`;
-    view.setLabel(`${art}${sippe ? ` (${sippe.name})` : ""} ${row.hp}/${row.hpMaximum}`);
+    view.setLabel(`${art} ${row.hp}/${row.hpMaximum}`);
     view.setHp(row.hp, row.hpMaximum);
-  }
-
-  private upsertBuilding(row: GebaeudeRow): void {
-    const view = this.buildingViews.get(row.gebaeudeId);
-    if (view) view.apply(row);
-    else this.buildingViews.set(row.gebaeudeId, new BuildingView(this, METRICS, row));
-  }
-
-  private upsertSettlement(row: SiedlungRow): void {
-    const text = `${row.name}\nHolz ${row.holz} · Erz ${row.erz} · Nahrung ${row.nahrung}`;
-    let label = this.settlementLabels.get(row.siedlungId);
-    if (!label) {
-      const pos = tileToWorld(row.zentrumX, row.zentrumY, METRICS);
-      label = this.add
-        .text(pos.x, pos.y - CONFIG.TILE_HEIGHT, text, SETTLEMENT_LABEL_STYLE)
-        .setOrigin(0.5, 1)
-        .setAlign("center")
-        .setDepth(2_000_000);
-      this.settlementLabels.set(row.siedlungId, label);
-    } else {
-      label.setText(text);
-    }
   }
 
   private moveLocalView(pos: Point, correction: boolean): void {

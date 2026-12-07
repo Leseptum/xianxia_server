@@ -1,7 +1,6 @@
 // Reine Hilfsfunktionen und Beschriftungen für den Info-Tab des Editors (editor.ts) - ohne DOM
 // und SDK, damit sie testbar bleiben. Die Namen-Arrays sind wie npc.ts von Hand mit den
-// C#-Enums synchron zu halten: Aktion/Ausdauer (Einblick.cs), Aufgabe/GebaeudeTyp (Sippen.cs),
-// Ernaehrung (Npcs.cs).
+// C#-Enums synchron zu halten: Aktion/Ausdauer (Einblick.cs), Ernaehrung (Npcs.cs).
 
 import { NPC_ART_NAMES } from "./npc";
 
@@ -12,15 +11,11 @@ export const AKTION_NAMEN = [
   "verteidigt Gruppe",
   "flieht vor Angreifer",
   "flieht",
-  "bekämpft feindlichen Spieler",
-  "arbeitet für Sippe",
-  "plündert",
   "jagt",
   "frisst Kräuter",
   "sucht Futter",
   "auf Streifzug",
   "kehrt zur Gruppe zurück",
-  "nähert sich Spieler",
   "jagt mit dem Rudel",
   "sucht Paarungspartner",
   "wandert ab (Gedränge)",
@@ -28,43 +23,21 @@ export const AKTION_NAMEN = [
 
 export const AUSDAUER_NAMEN = ["kann nicht sprinten", "erholt", "sprintet", "erschöpft"];
 
-export const AUFGABE_NAMEN = [
-  "keine",
-  "sammelt Holz",
-  "sammelt Erz",
-  "sammelt Kräuter",
-  "trägt Holz",
-  "trägt Erz",
-  "trägt Kräuter",
-  "baut",
-  "zieht aus",
-];
-
 export const ERNAEHRUNG_NAMEN = ["keine", "Pflanzen", "Fleisch", "Allesfresser"];
-
-export const GEBAEUDE_NAMEN = ["Hütte", "Lager", "Feld"];
 
 /**
  * Editor-Farbe je NpcArt (Karte, Palette, Tabellen). Kräftig und gegen die Biomfarben aus
- * world.ts abgesetzt (Grün, Blau, Beige, Grau); ähnliche Töne liegen in verschiedenen
- * Kategorien und unterscheiden sich zusätzlich in der Form (NPC_FORMEN).
+ * world.ts abgesetzt (Grün, Blau, Beige, Grau).
  */
 export const NPC_ART_FARBEN = [
   "#ffd23f", // Hase: gelb
-  "#ff7a00", // Wolf: orange
-  "#e01e2d", // Tiger: rot
-  "#2ee6f0", // Wanderer: türkis
-  "#f4f4f4", // Einsiedler: weiß
-  "#1e1e1e", // Räuber: schwarz
-  "#ff4fc8", // Fuchsgeist: pink
-  "#b49bff", // Kranich-Fee: flieder
-  "#5a2fd0", // Berggeist: indigo
+  "#e01e2d", // Wolf: rot
 ];
 
-export type Form = "kreis" | "quadrat" | "raute" | "dreieck";
+export type Form = "kreis" | "dreieck";
 
-/** Form je NpcKategorie: Tiere, Menschen, Fabelwesen. Spieler sind Dreiecke. */
-export const NPC_FORMEN: readonly Form[] = ["kreis", "quadrat", "raute"];
+/** NPCs sind Kreise, Spieler Dreiecke. */
+export const NPC_FORM: Form = "kreis";
 export const SPIELER_FORM: Form = "dreieck";
 export const SPIELER_FARBE = "#ffffff";
 

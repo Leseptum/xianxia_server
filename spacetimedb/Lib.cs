@@ -6,16 +6,9 @@ public static partial class Module
 {
     private const int WELT_BREITE   = 256;
     private const int WELT_HOEHE    = 256;
-    private const int SEED          = 42;
-    private const float SCALE       = 0.035f;
-    private const int OKTAVEN       = 6;
-    private const float PERSISTENZ  = 0.5f;
-    private const float LACUNARITY  = 2.0f;
-    private const float WASSER_ANTEIL = 0.30f;
     private const ulong QI_PRO_SAMMELN = 10;
     private const ushort SPIELER_HP_START       = 100;
     private const ushort SPIELER_HP_PRO_STUFE   = 20;  // HpMaximum-Zuwachs pro gelungenem Durchbruch
-    private static readonly float[] LAND_SHARES = { 0.08f, 0.25f, 0.30f, 0.25f, 0.12f };
 
     public enum Biom : byte
     {
@@ -24,8 +17,11 @@ public static partial class Module
         Ebene   = 2,
         Wald    = 3,
         Berg    = 4,
-        Schnee  = 5
+        Schnee  = 5,
+        Wueste  = 6,
+        Sumpf   = 7
     }
+    private const byte BIOM_MAX = (byte)Biom.Sumpf; // höchster gültiger Biom-Wert
 
     // TileId ist ein globaler Schlüssel = (MapId << 32) | (x + y*Breite), siehe WorldTileId() -
     // damit bleibt die Kachel-Suche ein einfacher Einzelspalten-.Find() (O(1)) über mehrere
@@ -58,7 +54,18 @@ public static partial class Module
         public short  Hoehe;
         public float  WasserAnteil;
         public float  Skala;
+        // Generator-Parameter (KartenParameter, Kartengenerator.cs). Mit [Default], damit das
+        // Hinzufügen der Spalten bestehende Datenbanken migriert statt sie zu löschen; die
+        // Defaults beschreiben die Karten des alten Generators (GeneratorVersion 1).
+        [SpacetimeDB.Default((byte)6)]   public byte   Oktaven;
+        [SpacetimeDB.Default(0.5)]       public double Persistenz;
+        [SpacetimeDB.Default(0.0)]       public double InselFalloff;
+        [SpacetimeDB.Default(0.5)]       public double Feuchtigkeit;
+        [SpacetimeDB.Default((byte)0)]   public byte   Fluesse;
+        [SpacetimeDB.Default((byte)1)]   public byte   GeneratorVersion; // 1 = alte Höhenbänder, 2 = Kartengenerator.cs
     }
+
+    private const byte GENERATOR_VERSION = 2;
 
     // Zeiger-Singleton (Id immer 0), analog zu EditorSecret: welche Karte neue
     // Registrierungen bekommen. "Genau eine Zeile true" ist über [Unique] auf einem bool
@@ -147,22 +154,11 @@ public static partial class Module
             return;
         }
 
-        Log.Info($"Starte Weltgenerierung {WELT_BREITE}x{WELT_HOEHE} mit Seed {SEED}...");
-        var meta = ctx.Db.WorldMeta.Insert(new WorldMeta
-        {
-            MapId        = 0, // AutoInc
-            Name         = "Standardwelt",
-            Generiert    = false,
-            Seed         = SEED,
-            Breite       = WELT_BREITE,
-            Hoehe        = WELT_HOEHE,
-            WasserAnteil = WASSER_ANTEIL,
-            Skala        = SCALE
-        });
-        WeltGenerieren(ctx, meta.MapId, SEED, WASSER_ANTEIL, SCALE);
-        NpcsPlatzieren(ctx, meta.MapId);
-        meta.Generiert = true;
-        ctx.Db.WorldMeta.MapId.Update(meta);
+        var p = StandardParameter();
+        Log.Info($"Starte Weltgenerierung {WELT_BREITE}x{WELT_HOEHE} mit Seed {p.Seed}...");
+        var (kacheln, hoehen) = KarteGenerieren(p, WELT_BREITE, WELT_HOEHE);
+        Log.Info($"Standardkarte generiert, Prüfsumme {KachelPruefsumme(kacheln):x8}");
+        var meta = KarteAnlegen(ctx, "Standardwelt", p, kacheln, hoehen);
         ctx.Db.StandardMap.Insert(new StandardMap { Id = 0, MapId = meta.MapId });
         NpcTimerAnlegen(ctx);
         Log.Info("Weltgenerierung abgeschlossen!");
@@ -203,16 +199,12 @@ public static partial class Module
     private static ulong WorldTileId(uint mapId, int x, int y) =>
         ((ulong)mapId << 32) | (uint)(x + y * WELT_BREITE);
 
-    // Einzige Quelle der Wahrheit für "kann hier etwas stehen": kein Wasser/Berg (BiomBegehbar)
-    // und kein fertiges Hütten-/Lagergebäude (GebaeudeBlockiert, Sippen.cs). Genutzt von
-    // UpdatePosition und SpawnPunkt; die NPC-Ticks prüfen dieselbe Regel über den Biom-Cache
-    // (Begehbar, Npcs.cs). Eine nicht existente Kachel gilt als begehbar.
+    // Einzige Quelle der Wahrheit für "kann hier etwas stehen": kein Wasser/Berg (BiomBegehbar).
+    // Genutzt von UpdatePosition und SpawnPunkt; die NPC-Ticks prüfen dieselbe Regel über den
+    // Biom-Cache (Begehbar, Npcs.cs). Eine nicht existente Kachel gilt als begehbar.
     private static bool IstBegehbar(ReducerContext ctx, uint mapId, int x, int y)
     {
-        ulong key = WorldTileId(mapId, x, y);
-        var gebaeude = ctx.Db.Gebaeude.TileKey.Find(key);
-        if (gebaeude != null && GebaeudeBlockiert(gebaeude.Value)) return false;
-        var tile = ctx.Db.WorldTile.TileId.Find(key);
+        var tile = ctx.Db.WorldTile.TileId.Find(WorldTileId(mapId, x, y));
         return tile == null || BiomBegehbar(tile.Value.BiomTyp);
     }
 
@@ -221,8 +213,8 @@ public static partial class Module
 
     // Spawnpunkt für neue Spieler: das nächste begehbare Feld zur Kartenmitte, gesucht in
     // wachsenden Chebyshev-Ringen (Radius 0, 1, 2, ...) - deterministisch, damit alle Spieler
-    // einer Karte am selben Punkt starten. Die Kartenmitte (128,128) ist bei SEED=42 Wasser,
-    // ein fester Spawn dort ließ neue Spieler in einem unbegehbaren Feld festsitzen.
+    // einer Karte am selben Punkt starten. Die Kartenmitte kann Wasser/Berg sein (beim alten
+    // Generator mit Seed 42 war sie es), ein fester Spawn dort ließ neue Spieler festsitzen.
     // Findet sich gar nichts Begehbares (nur Wasser/Berg), bleibt es bei der Mitte.
     private static (int X, int Y) SpawnPunkt(ReducerContext ctx, uint mapId)
     {
@@ -242,7 +234,7 @@ public static partial class Module
         return (mx, my);
     }
 
-    // Ob ctx.Sender aktuell für Editor-Reducer (EditTile, KarteErstellen, Npc-/Spieler-CRUD)
+    // Ob ctx.Sender aktuell für Editor-Reducer (EditTile, KarteSpeichern/KarteLoeschen, Npc-/Spieler-CRUD)
     // freigeschaltet ist - separater Autorisierungskanal von SenderPlayerId, siehe EditorLogin.
     private static bool EditorAuthorized(ReducerContext ctx)
     {
@@ -388,7 +380,7 @@ public static partial class Module
         if (!EditorAuthorized(ctx)) return;
 
         if (x < 0 || x >= WELT_BREITE || y < 0 || y >= WELT_HOEHE) return;
-        if (biomTyp > (byte)Biom.Schnee) return;
+        if (biomTyp > BIOM_MAX) return;
 
         var tile = ctx.Db.WorldTile.TileId.Find(WorldTileId(mapId, x, y));
         if (tile == null) return;
@@ -418,7 +410,7 @@ public static partial class Module
         byte biomTyp, byte kraeuterMenge, byte spiritStones, byte holz, byte erz)
     {
         if (!EditorAuthorized(ctx)) return;
-        if (biomTyp > (byte)Biom.Schnee) return;
+        if (biomTyp > BIOM_MAX) return;
         if (ctx.Db.WorldMeta.MapId.Find(mapId) == null) return;
 
         int xa = Math.Clamp((int)Math.Min(x0, x1), 0, WELT_BREITE - 1), xb = Math.Clamp((int)Math.Max(x0, x1), 0, WELT_BREITE - 1);
@@ -480,40 +472,26 @@ public static partial class Module
         Log.Info($"Karte {mapId}: Editor macht {ziele.Count} Strandkacheln abseits des Wassers zu Ebene.");
     }
 
-    // Editor: entfernt alle NPCs einer Karte samt Sippen, Siedlungen, Gebäuden, Ruf-Einträgen
-    // dieser Sippen und Beobachtungszeilen. Spieler und Gelände bleiben.
+    // Editor: entfernt alle NPCs einer Karte samt Beobachtungszeilen. Spieler und Gelände bleiben.
     [SpacetimeDB.Reducer]
     public static void KarteLeeren(ReducerContext ctx, uint mapId)
     {
         if (!EditorAuthorized(ctx)) return;
         if (ctx.Db.WorldMeta.MapId.Find(mapId) == null) return;
+        int npcs = KarteLeerenIntern(ctx, mapId);
+        Log.Info($"Karte {mapId}: Editor leert die Karte ({npcs} NPCs entfernt).");
+    }
 
+    private static int KarteLeerenIntern(ReducerContext ctx, uint mapId)
+    {
         var npcs = new List<ulong>();
         foreach (var n in ctx.Db.Npc.MapId.Filter(mapId)) npcs.Add(n.NpcId);
         foreach (var id in npcs) NpcEntfernen(ctx, id);
 
-        var sippen = new HashSet<ulong>();
-        foreach (var s in ctx.Db.Sippe.MapId.Filter(mapId)) sippen.Add(s.SippeId);
-        foreach (var id in sippen) ctx.Db.Sippe.SippeId.Delete(id);
-
-        var siedlungen = new List<ulong>();
-        foreach (var s in ctx.Db.Siedlung.MapId.Filter(mapId)) siedlungen.Add(s.SiedlungId);
-        foreach (var id in siedlungen) ctx.Db.Siedlung.SiedlungId.Delete(id);
-
-        var gebaeude = new List<ulong>();
-        foreach (var g in ctx.Db.Gebaeude.MapId.Filter(mapId)) gebaeude.Add(g.GebaeudeId);
-        foreach (var id in gebaeude) ctx.Db.Gebaeude.GebaeudeId.Delete(id);
-
-        var rufe = new List<ulong>();
-        foreach (var r in ctx.Db.Ruf.Iter()) if (sippen.Contains(r.SippeId)) rufe.Add(r.RufId);
-        foreach (var id in rufe) ctx.Db.Ruf.RufId.Delete(id);
-
         var einblicke = new List<Identity>();
         foreach (var e in ctx.Db.NpcEinblick.Iter()) if (e.MapId == mapId) einblicke.Add(e.Beobachter);
         foreach (var id in einblicke) ctx.Db.NpcEinblick.Beobachter.Delete(id);
-
-        Log.Info($"Karte {mapId}: Editor leert die Karte ({npcs.Count} NPCs, {sippen.Count} Sippen, " +
-                 $"{siedlungen.Count} Siedlungen, {gebaeude.Count} Gebäude entfernt).");
+        return npcs.Count;
     }
 
     [SpacetimeDB.Reducer]
@@ -555,32 +533,123 @@ public static partial class Module
         ctx.Db.Player.PlayerId.Update(p);
     }
 
-    // Erstellt eine neue Karte (Terrain + NPC-Population) mit editierbaren Kernparametern.
-    // Generiert inline über alle 65536 Kacheln - spürbar langsamer als ein normaler
-    // Reducer-Call (Sekunden, nicht Millisekunden); Editor-UI sollte dafür einen
-    // Busy-State zeigen statt ein sofortiges Ergebnis anzunehmen.
+    // Editor: legt eine Karte aus der Editor-Vorschau an. Der Editor generiert mit
+    // web_client/src/kartengenerator.ts und schickt die fertigen Kacheln (BYTES_PRO_KACHEL pro
+    // Kachel, Index x + y*Breite: Biom, Kräuter, Spirit Stones, Holz, Erz) - gespeichert wird
+    // also genau, was die Vorschau gezeigt hat. Die Parameter landen nur zur Dokumentation (und
+    // zum erneuten Laden in die Vorschau) in WorldMeta. Dauert Sekunden (65.536 Inserts + NPCs).
     [SpacetimeDB.Reducer]
-    public static void KarteErstellen(ReducerContext ctx, string name, int seed, float wasserAnteil, float skala)
+    public static void KarteSpeichern(ReducerContext ctx, string name, KartenParameter parameter, byte[] kacheln)
     {
-        if (!EditorAuthorized(ctx)) return;
-        if (wasserAnteil < 0f || wasserAnteil > 1f || skala <= 0f) return;
+        if (!EditorAuthorized(ctx)) throw new Exception("Nicht als Editor angemeldet.");
+        name = name.Trim();
+        if (name.Length == 0 || name.Length > 64) throw new Exception("Kartenname muss 1-64 Zeichen haben.");
+        if (kacheln.Length != WELT_BREITE * WELT_HOEHE * BYTES_PRO_KACHEL)
+            throw new Exception($"Kacheldaten müssen {WELT_BREITE * WELT_HOEHE * BYTES_PRO_KACHEL} Bytes haben, nicht {kacheln.Length}.");
+        for (int o = 0; o < kacheln.Length; o += BYTES_PRO_KACHEL)
+            if (kacheln[o] > BIOM_MAX) throw new Exception($"Ungültiges Biom {kacheln[o]} an Kachel {o / BYTES_PRO_KACHEL}.");
 
+        var meta = KarteAnlegen(ctx, name, parameter, kacheln, null);
+        Log.Info($"Neue Karte gespeichert: {name} (#{meta.MapId}), Prüfsumme {KachelPruefsumme(kacheln):x8}");
+    }
+
+    // WorldMeta + alle WorldTiles + NPC-Population. hoehen (normierte Höhe) nur, wenn der Server
+    // selbst generiert hat - sonst bleibt NoiseWert 0 (wird nirgends gelesen).
+    private static WorldMeta KarteAnlegen(ReducerContext ctx, string name, KartenParameter p, byte[] kacheln, double[]? hoehen)
+    {
         var meta = ctx.Db.WorldMeta.Insert(new WorldMeta
         {
-            MapId        = 0, // AutoInc
-            Name         = name,
-            Generiert    = false,
-            Seed         = seed,
-            Breite       = WELT_BREITE,
-            Hoehe        = WELT_HOEHE,
-            WasserAnteil = wasserAnteil,
-            Skala        = skala
+            MapId            = 0, // AutoInc
+            Name             = name,
+            Generiert        = false,
+            Seed             = p.Seed,
+            Breite           = WELT_BREITE,
+            Hoehe            = WELT_HOEHE,
+            WasserAnteil     = (float)p.WasserAnteil,
+            Skala            = (float)p.Skala,
+            Oktaven          = p.Oktaven,
+            Persistenz       = p.Persistenz,
+            InselFalloff     = p.InselFalloff,
+            Feuchtigkeit     = p.Feuchtigkeit,
+            Fluesse          = p.Fluesse,
+            GeneratorVersion = GENERATOR_VERSION,
         });
-        WeltGenerieren(ctx, meta.MapId, seed, wasserAnteil, skala);
-        NpcsPlatzieren(ctx, meta.MapId);
+        uint mapId = meta.MapId;
+        for (int y = 0; y < WELT_HOEHE; y++)
+        for (int x = 0; x < WELT_BREITE; x++)
+        {
+            int i = x + y * WELT_BREITE;
+            int o = i * BYTES_PRO_KACHEL;
+            ctx.Db.WorldTile.Insert(new WorldTile
+            {
+                TileId        = WorldTileId(mapId, x, y),
+                MapId         = mapId,
+                X             = (short)x,
+                Y             = (short)y,
+                BiomTyp       = kacheln[o],
+                NoiseWert     = hoehen == null ? 0f : (float)hoehen[i],
+                KraeuterMenge = kacheln[o + 1],
+                SpiritStones  = kacheln[o + 2],
+                Holz          = kacheln[o + 3],
+                Erz           = kacheln[o + 4],
+            });
+        }
+        NpcsPlatzieren(ctx, mapId);
         meta.Generiert = true;
         ctx.Db.WorldMeta.MapId.Update(meta);
-        Log.Info($"Neue Karte erstellt: {name} (#{meta.MapId})");
+        return meta;
+    }
+
+    // Editor: löscht eine Karte vollständig - Gelände, NPCs (wie KarteLeeren), Nachwachs-/Erholungs-/Schonungs-Einträge, Ökoverlauf und WorldMeta.
+    // Die Standardkarte ist geschützt. Spieler auf der Karte ziehen an den Spawnpunkt der
+    // Standardkarte um (Zeilen bleiben, wie beim Logout).
+    [SpacetimeDB.Reducer]
+    public static void KarteLoeschen(ReducerContext ctx, uint mapId)
+    {
+        if (!EditorAuthorized(ctx)) throw new Exception("Nicht als Editor angemeldet.");
+        var meta = ctx.Db.WorldMeta.MapId.Find(mapId);
+        if (meta == null) throw new Exception($"Karte #{mapId} gibt es nicht.");
+        uint standard = ctx.Db.StandardMap.Id.Find(0)?.MapId ?? 0;
+        if (mapId == standard) throw new Exception("Die Standardkarte kann nicht gelöscht werden.");
+
+        int npcs = KarteLeerenIntern(ctx, mapId);
+
+        var (sx, sy) = SpawnPunkt(ctx, standard);
+        var spieler = new List<Player>();
+        foreach (var pl in ctx.Db.Player.MapId.Filter(mapId)) spieler.Add(pl);
+        foreach (var pl in spieler)
+        {
+            var neu = pl;
+            neu.MapId = standard;
+            neu.PosX = sx;
+            neu.PosY = sy;
+            ctx.Db.Player.PlayerId.Update(neu);
+        }
+
+        var kacheln = new List<ulong>();
+        foreach (var t in ctx.Db.WorldTile.MapId.Filter(mapId)) kacheln.Add(t.TileId);
+        foreach (var id in kacheln) ctx.Db.WorldTile.TileId.Delete(id);
+
+        // Diese Tabellen hängen nur über den gefalteten TileId-Schlüssel (MapId << 32) an der Karte.
+        var weg = new List<ulong>();
+        foreach (var r in ctx.Db.Nachwuchs.Iter()) if ((uint)(r.TileId >> 32) == mapId) weg.Add(r.TileId);
+        foreach (var id in weg) ctx.Db.Nachwuchs.TileId.Delete(id);
+        weg.Clear();
+        foreach (var r in ctx.Db.Erholung.Iter()) if ((uint)(r.TileId >> 32) == mapId) weg.Add(r.TileId);
+        foreach (var id in weg) ctx.Db.Erholung.TileId.Delete(id);
+        weg.Clear();
+        foreach (var r in ctx.Db.Schonung.Iter()) if ((uint)(r.TileId >> 32) == mapId) weg.Add(r.TileId);
+        foreach (var id in weg) ctx.Db.Schonung.TileId.Delete(id);
+
+        var verlauf = new List<ulong>();
+        foreach (var v in ctx.Db.OekoVerlauf.MapId.Filter(mapId)) verlauf.Add(v.Id);
+        foreach (var id in verlauf) ctx.Db.OekoVerlauf.Id.Delete(id);
+
+        ctx.Db.TerrainStand.MapId.Delete(mapId);
+        ctx.Db.WorldMeta.MapId.Delete(mapId);
+        KartenSpeicherVergessen(mapId);
+        Log.Info($"Karte {mapId} ({meta.Value.Name}) gelöscht: {kacheln.Count} Kacheln, {npcs} NPCs, " +
+                 $"{spieler.Count} Spieler zur Standardkarte.");
     }
 
     [SpacetimeDB.Reducer]
@@ -621,153 +690,5 @@ public static partial class Module
             ctx.Db.PlayerSession.Identity.Delete(session.Identity);
             break;
         }
-    }
-
-    private static void WeltGenerieren(ReducerContext ctx, uint mapId, int seed, float wasserAnteil, float skala)
-    {
-        int[] perm = BuildPerm(seed);
-
-        float[] rohdaten = new float[WELT_BREITE * WELT_HOEHE];
-        float min = float.MaxValue, max = float.MinValue;
-
-        for (int y = 0; y < WELT_HOEHE; y++)
-        for (int x = 0; x < WELT_BREITE; x++)
-        {
-            float v = OctaveNoise(perm, x * skala, y * skala, OKTAVEN, PERSISTENZ, LACUNARITY);
-            rohdaten[x + y * WELT_BREITE] = v;
-            if (v < min) min = v;
-            if (v > max) max = v;
-        }
-
-        float range = max - min;
-        for (int i = 0; i < rohdaten.Length; i++)
-            rohdaten[i] = (rohdaten[i] - min) / range;
-
-        float[] sortiert = (float[])rohdaten.Clone();
-        Array.Sort(sortiert);
-        float wasserSchwelle = sortiert[(int)(wasserAnteil * sortiert.Length)];
-
-        float[] landSchwellen = new float[LAND_SHARES.Length];
-        float kumulativ = 0f;
-        for (int i = 0; i < LAND_SHARES.Length; i++)
-        {
-            kumulativ += LAND_SHARES[i];
-            float quantil = wasserAnteil + (1f - wasserAnteil) * kumulativ;
-            int idx = (int)(quantil * (sortiert.Length - 1));
-            idx = Math.Clamp(idx, 0, sortiert.Length - 1);
-            landSchwellen[i] = sortiert[idx];
-        }
-
-        var rng = new Random(seed + 1);
-
-        for (int y = 0; y < WELT_HOEHE; y++)
-        for (int x = 0; x < WELT_BREITE; x++)
-        {
-            float v    = rohdaten[x + y * WELT_BREITE];
-            Biom  biom = BiomBestimmen(v, wasserSchwelle, landSchwellen);
-
-            ctx.Db.WorldTile.Insert(new WorldTile
-            {
-                TileId         = WorldTileId(mapId, x, y),
-                MapId          = mapId,
-                X              = (short)x,
-                Y              = (short)y,
-                BiomTyp        = (byte)biom,
-                NoiseWert      = v,
-                KraeuterMenge  = RessourceMenge(rng, biom, Biom.Wald, 0, 8),
-                SpiritStones   = RessourceMenge(rng, biom, Biom.Berg, 0, 5),
-                Holz           = RessourceMenge(rng, biom, Biom.Wald, 0, 6),
-                Erz            = RessourceMenge(rng, biom, Biom.Berg, 0, 4)
-            });
-        }
-    }
-
-    private static Biom BiomBestimmen(float v, float wasser, float[] land)
-    {
-        if (v <= wasser)  return Biom.Wasser;
-        if (v <= land[0]) return Biom.Strand;
-        if (v <= land[1]) return Biom.Ebene;
-        if (v <= land[2]) return Biom.Wald;
-        if (v <= land[3]) return Biom.Berg;
-        return Biom.Schnee;
-    }
-
-    private static byte RessourceMenge(Random rng, Biom biom, Biom zielBiom, int min, int max)
-    {
-        if (biom == zielBiom)
-            return (byte)rng.Next(min + max / 2, max + 1);
-        if (biom == Biom.Wasser || biom == Biom.Schnee)
-            return 0;
-        return (byte)rng.Next(min, max / 3 + 1);
-    }
-
-    private static int[] BuildPerm(int seed)
-    {
-        int[] p = new int[256];
-        for (int i = 0; i < 256; i++) p[i] = i;
-
-        var rng = new Random(seed);
-        for (int i = 255; i > 0; i--)
-        {
-            int j   = rng.Next(i + 1);
-            (p[i], p[j]) = (p[j], p[i]);
-        }
-
-        int[] perm = new int[512];
-        for (int i = 0; i < 512; i++) perm[i] = p[i & 255];
-        return perm;
-    }
-
-    private static float Fade(float t) =>
-        t * t * t * (t * (t * 6 - 15) + 10);
-
-    private static float Lerp(float a, float b, float t) =>
-        a + t * (b - a);
-
-    private static float Grad(int hash, float x, float y)
-    {
-        int h = hash & 7;
-        float u = h < 4 ? x : y;
-        float v = h < 4 ? y : x;
-        return ((h & 1) == 0 ? u : -u) + ((h & 2) == 0 ? v : -v);
-    }
-
-    private static float Noise2D(int[] perm, float x, float y)
-    {
-        int xi = (int)Math.Floor(x) & 255;
-        int yi = (int)Math.Floor(y) & 255;
-        float xf = x - (float)Math.Floor(x);
-        float yf = y - (float)Math.Floor(y);
-        float u  = Fade(xf);
-        float v  = Fade(yf);
-
-        int aa = perm[perm[xi]     + yi];
-        int ab = perm[perm[xi]     + yi + 1];
-        int ba = perm[perm[xi + 1] + yi];
-        int bb = perm[perm[xi + 1] + yi + 1];
-
-        return Lerp(
-            Lerp(Grad(aa, xf,     yf    ), Grad(ba, xf - 1, yf    ), u),
-            Lerp(Grad(ab, xf,     yf - 1), Grad(bb, xf - 1, yf - 1), u),
-            v
-        );
-    }
-
-    private static float OctaveNoise(int[] perm, float x, float y,
-        int oktaven, float persistenz, float lacunarity)
-    {
-        float wert      = 0f;
-        float amplitude = 1f;
-        float frequenz  = 1f;
-        float maxWert   = 0f;
-
-        for (int i = 0; i < oktaven; i++)
-        {
-            wert    += Noise2D(perm, x * frequenz, y * frequenz) * amplitude;
-            maxWert += amplitude;
-            amplitude *= persistenz;
-            frequenz  *= lacunarity;
-        }
-        return wert / maxWert;
     }
 }

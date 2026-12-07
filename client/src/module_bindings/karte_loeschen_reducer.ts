@@ -11,8 +11,5 @@ import {
 } from "spacetimedb";
 
 export default {
-  name: __t.string(),
-  seed: __t.i32(),
-  wasserAnteil: __t.f32(),
-  skala: __t.f32(),
+  mapId: __t.u32(),
 };

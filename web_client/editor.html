@@ -32,6 +32,8 @@
         <button type="button" id="zoom-in-button" aria-label="Reinzoomen">+</button>
       </div>
     </div>
+    <button type="button" id="panel-toggle" aria-controls="editor-panel" aria-expanded="true"
+      title="Seitenleiste einklappen (Taste S)">›</button>
     <div id="editor-panel">
       <h1>Karteneditor</h1>
       <p id="editor-status">Lade Welt...</p>
@@ -39,15 +41,45 @@
 
       <h2>Karte</h2>
       <select id="map-select"></select>
-      <button type="button" id="set-standard-button">Als Standard setzen</button>
+      <div class="button-row karten-knoepfe">
+        <button type="button" id="set-standard-button">Als Standard setzen</button>
+        <button type="button" id="delete-map-button">Karte löschen</button>
+      </div>
       <details id="new-map-form">
-        <summary>Neue Karte erstellen</summary>
+        <summary>Neue Karte (Vorschau)</summary>
+        <div id="vorschau-rahmen">
+          <canvas id="vorschau-canvas" width="256" height="256"></canvas>
+        </div>
+        <div id="vorschau-modi">
+          <label class="check-label"><input type="radio" name="vorschau-modus" value="biome" checked /> Biome</label>
+          <label class="check-label"><input type="radio" name="vorschau-modus" value="kraeuter" /> Kräuter</label>
+          <label class="check-label"><input type="radio" name="vorschau-modus" value="holz" /> Holz</label>
+          <label class="check-label"><input type="radio" name="vorschau-modus" value="erz" /> Erz/Steine</label>
+        </div>
+        <p id="vorschau-info" class="editor-hint"></p>
+        <label>Seed <span class="seed-zeile"><input type="number" id="kg-seed" value="42" /><button type="button" id="kg-wuerfeln" title="Zufälliger Seed">Würfeln</button></span></label>
+        <label>Wasseranteil <span class="regler"><input type="range" id="kg-wasserAnteil" min="0" max="0.9" step="0.01" /><output for="kg-wasserAnteil"></output></span></label>
+        <label>Skala <span class="regler"><input type="range" id="kg-skala" min="0.004" max="0.06" step="0.001" /><output for="kg-skala"></output></span></label>
+        <label>Oktaven <span class="regler"><input type="range" id="kg-oktaven" min="1" max="8" step="1" /><output for="kg-oktaven"></output></span></label>
+        <label>Persistenz <span class="regler"><input type="range" id="kg-persistenz" min="0.2" max="0.8" step="0.01" /><output for="kg-persistenz"></output></span></label>
+        <label>Insel-Falloff <span class="regler"><input type="range" id="kg-inselFalloff" min="0" max="1" step="0.05" /><output for="kg-inselFalloff"></output></span></label>
+        <label>Feuchtigkeit <span class="regler"><input type="range" id="kg-feuchtigkeit" min="0" max="1" step="0.05" /><output for="kg-feuchtigkeit"></output></span></label>
+        <label>Flüsse <span class="regler"><input type="range" id="kg-fluesse" min="0" max="16" step="1" /><output for="kg-fluesse"></output></span></label>
+        <div class="button-row">
+          <button type="button" id="kg-von-karte">Werte der Karte</button>
+          <button type="button" id="kg-standard">Standardwerte</button>
+        </div>
         <label>Name <input type="text" id="new-map-name" /></label>
-        <label>Seed <input type="number" id="new-map-seed" value="42" /></label>
-        <label>Wasseranteil <input type="number" id="new-map-wasser" min="0" max="1" step="0.01" value="0.30" /></label>
-        <label>Skala <input type="number" id="new-map-skala" min="0.001" step="0.001" value="0.035" /></label>
-        <button type="button" id="create-map-button">Erstellen</button>
+        <button type="button" id="create-map-button">Speichern</button>
+        <p class="editor-hint">Die Vorschau wird im Browser generiert; „Speichern“ schickt genau diese Kacheln an den Server (KarteSpeichern) und setzt dort NPCs ein – dauert einige Sekunden.</p>
       </details>
+
+      <h2>Simulation</h2>
+      <p id="sim-status" class="editor-hint">-</p>
+      <div class="button-row sim-knoepfe">
+        <button type="button" id="sim-pause-button" disabled>Pausieren</button>
+        <label>Zeitraffer <select id="sim-faktor" disabled></select></label>
+      </div>
 
       <div id="tool-tabs">
         <button type="button" class="tool-tab selected" data-tool="info">Info</button>
@@ -73,9 +105,6 @@
         <table id="bestand-tabelle" class="info-table"></table>
         <p id="verlauf-stand" class="editor-hint"></p>
 
-        <h2>Siedlungen <span id="siedlungen-summe" class="h2-zusatz"></span></h2>
-        <table id="siedlungen-tabelle" class="info-table"></table>
-
         <h2>Verhalten der Arten</h2>
         <div id="profile-liste"></div>
 
@@ -98,11 +127,11 @@
       <div id="npc-panel" class="hidden">
         <h2>NPC-Art</h2>
         <div id="npc-palette"></div>
-        <p class="editor-hint">Farbe = Art, Form = Kategorie: ● Tiere, ■ Menschen, ◆ Fabelwesen, ▲ Spieler.</p>
+        <p class="editor-hint">Farbe = Art: ● NPCs, ▲ Spieler.</p>
         <label class="npc-anzahl">Anzahl pro Klick
           <input type="number" id="npc-anzahl-input" min="1" max="12" value="1" />
         </label>
-        <p class="editor-hint">Ab 2 werden Herdenarten (Hase, Wolf, Wanderer, Räuber, Kranich-Fee) als eine Gruppe gesetzt (Rudel/Herde, Wanderer als neue Sippe), Einzelgänger nebeneinander.</p>
+        <p class="editor-hint">Ab 2 werden Hasen bzw. Wölfe als eine Gruppe gesetzt (Herde/Rudel).</p>
         <p id="npc-selected-info">Kein NPC ausgewählt.</p>
         <button type="button" id="npc-delete-button" disabled>NPC löschen</button>
         <p class="editor-hint">Linksklick auf leere Kachel platziert einen NPC, Linksklick auf einen bestehenden wählt ihn aus (dann ziehen zum Verschieben). Details zum ausgewählten NPC im Info-Tab.</p>

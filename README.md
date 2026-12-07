@@ -16,7 +16,7 @@ Ein 2D Multiplayer-RPG im Xianxia/Kultivierungs-Stil.
 - Prozedural generierte Welt (Wasser, Strand, Ebene, Wald, Berg, Schnee)
 - Qi-Kultivierungssystem mit Durchbruch-Mechanik
 - Login & Registrierung mit SHA256-Passwort-Hashing
-- NPCs (Tiere, Menschen, Fabelwesen) bevölkern die Karte, bewegen sich per Server-Tick und sind angreifbar (HP-basiert, kein Respawn/Loot bisher)
+- NPCs (Hasen und Wölfe) bevölkern die Karte, bewegen sich per Server-Tick und sind angreifbar (HP-basiert, kein Respawn/Loot bisher)
 - Mehrere Karten parallel, Karteneditor (`web_client/editor.html`) für Biome/Ressourcen, NPCs und Spieler
 
 ## Geplant
@@ -37,7 +37,20 @@ Ein 2D Multiplayer-RPG im Xianxia/Kultivierungs-Stil.
 - Node.js 22+ (für `client/` und `web_client/`, jeweils Vite + `spacetimedb`-SDK)
 - Linux (getestet unter Ubuntu 24.04 / WSL2)
 
-### Server starten
+### Als Dienst (empfohlen)
+
+SpacetimeDB-Server, Spielclient (Port 5173) und Karteneditor (Port 5174) laufen als
+systemd-User-Dienste, starten mit dem System und loggen ins Journal:
+
+```bash
+scripts/service.sh install && scripts/service.sh start   # einmalig
+scripts/service.sh status | restart | logs [spacetime|client|editor] [-f]
+scripts/publish.sh local                                 # Modul veröffentlichen
+```
+
+Details: `scripts/systemd/README.md`.
+
+### Server starten (manuell)
 
 ```bash
 spacetime start

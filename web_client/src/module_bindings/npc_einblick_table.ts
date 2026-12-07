@@ -29,9 +29,8 @@ export default __t.row({
   feindNpcId: __t.u64().name("feind_npc_id"),
   feindSpielerId: __t.u64().name("feind_spieler_id"),
   alarmRestS: __t.i32().name("alarm_rest_s"),
-  aufgabe: __t.u8(),
-  aufgabeZielX: __t.i16().name("aufgabe_ziel_x"),
-  aufgabeZielY: __t.i16().name("aufgabe_ziel_y"),
+  streifzielX: __t.i16().name("streifziel_x"),
+  streifzielY: __t.i16().name("streifziel_y"),
   fortpflanzungInS: __t.i32().name("fortpflanzung_in_s"),
   standUs: __t.i64().name("stand_us"),
 });

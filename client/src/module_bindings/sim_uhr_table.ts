@@ -15,4 +15,5 @@ export default __t.row({
   tick: __t.u64(),
   zeitUs: __t.i64().name("zeit_us"),
   faktor: __t.u8(),
+  pausiert: __t.bool(),
 });

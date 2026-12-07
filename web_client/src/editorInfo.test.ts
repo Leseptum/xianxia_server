@@ -11,6 +11,7 @@ import {
   verlaufSummieren,
   type VerlaufZeile,
 } from "./editorInfo";
+import { NPC_ART_NAMES } from "./npc";
 
 function zeile(minute: number, geboren: number[]): VerlaufZeile {
   const leer = [0, 0];
@@ -27,7 +28,8 @@ function zeile(minute: number, geboren: number[]): VerlaufZeile {
 
 describe("artenAusMaske", () => {
   it("liest die NpcArt-Bits", () => {
-    expect(artenAusMaske((1 << 0) | (1 << 2))).toEqual(["Hase", "Tiger"]);
+    expect(artenAusMaske((1 << 0) | (1 << 1))).toEqual(["Hase", "Wolf"]);
+    expect(artenAusMaske(1 << 1)).toEqual(["Wolf"]);
     expect(artenAusMaske(0)).toEqual([]);
   });
 });
@@ -91,8 +93,8 @@ describe("escapeHtml", () => {
 
 describe("NPC-Farben", () => {
   it("hat für jede Art eine eigene Farbe", () => {
-    expect(NPC_ART_FARBEN).toHaveLength(9);
-    expect(new Set(NPC_ART_FARBEN).size).toBe(9);
+    expect(NPC_ART_FARBEN).toHaveLength(NPC_ART_NAMES.length);
+    expect(new Set(NPC_ART_FARBEN).size).toBe(NPC_ART_NAMES.length);
   });
   it("wählt lesbare Kontrastfarben", () => {
     expect(helligkeit("#ffffff")).toBeCloseTo(1);

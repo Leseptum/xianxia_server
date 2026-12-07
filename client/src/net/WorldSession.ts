@@ -1,18 +1,9 @@
 import type { DbConnection } from "../module_bindings";
-import type {
-  Gebaeude as GebaeudeRow,
-  Npc as NpcRow,
-  Player as PlayerRow,
-  Ruf as RufRow,
-  Siedlung as SiedlungRow,
-  Sippe as SippeRow,
-  WorldTile as WorldTileRow,
-} from "../module_bindings/types";
+import type { Npc as NpcRow, Player as PlayerRow, WorldTile as WorldTileRow } from "../module_bindings/types";
 import type { WorldGrid } from "../world";
 import type { Point } from "../logic/projection";
 import { isWalkableBiom, PredictedPosition, type Direction } from "../logic/movement";
 import { nearestInRange } from "../logic/combat";
-import { isBlockingBuilding, nearestSettlement, rufBeschreibung, SPENDE_MENGE, tileIndex } from "../logic/buildings";
 import { Emitter } from "./emitter";
 import { errorMessage } from "./errors";
 
@@ -29,13 +20,6 @@ export interface WorldSessionEvents {
   /** Vorhergesagte eigene Position hat sich geändert - eigener Schritt (false) oder Korrektur durch den Server (true). */
   localMoved: [Point, boolean];
   notice: [string, NoticeKind];
-  /** Gebäude gebaut/fortgeschritten bzw. entfernt (Siedlung verlassen). */
-  gebaeudeChanged: [GebaeudeRow];
-  gebaeudeRemoved: [bigint];
-  siedlungChanged: [SiedlungRow];
-  siedlungRemoved: [bigint];
-  /** Sippe neu/geändert (Name, Farbe, Siedlung) - beeinflusst Beschriftung/Farbe ihrer NPCs. */
-  sippeChanged: [SippeRow];
 }
 
 /**
@@ -54,13 +38,6 @@ export class WorldSession {
   readonly mapId: number;
   readonly players = new Map<bigint, PlayerRow>();
   readonly npcs = new Map<bigint, NpcRow>();
-  readonly gebaeude = new Map<bigint, GebaeudeRow>();
-  readonly siedlungen = new Map<bigint, SiedlungRow>();
-  readonly sippen = new Map<bigint, SippeRow>();
-  /** Eigener Ruf je Sippe (sippeId -> Wert); nur die eigenen Zeilen sind abonniert. */
-  readonly ruf = new Map<bigint, number>();
-  /** Gebäude nach Kachel (tileIndex) - für die Kollision der eigenen Vorhersage. */
-  private readonly gebaeudeAnKachel = new Map<number, GebaeudeRow>();
   private readonly local: PredictedPosition;
 
   constructor(
@@ -79,16 +56,6 @@ export class WorldSession {
     for (const row of conn.db.npc.iter()) {
       if (row.mapId === this.mapId) this.npcs.set(row.npcId, row);
     }
-    for (const row of conn.db.gebaeude.iter()) {
-      if (row.mapId === this.mapId) this.setGebaeude(row);
-    }
-    for (const row of conn.db.siedlung.iter()) {
-      if (row.mapId === this.mapId) this.siedlungen.set(row.siedlungId, row);
-    }
-    for (const row of conn.db.sippe.iter()) {
-      if (row.mapId === this.mapId) this.sippen.set(row.sippeId, row);
-    }
-    for (const row of conn.db.ruf.iter()) this.applyRuf(row);
   }
 
   get localPlayer(): PlayerRow | undefined {
@@ -100,11 +67,9 @@ export class WorldSession {
     return { x: this.local.x, y: this.local.y };
   }
 
-  /** Gleiche Regel wie IstBegehbar im Server: Biom (Wasser/Berg) + fertige Hütten/Lager. */
+  /** Gleiche Regel wie IstBegehbar im Server: kein Wasser/Berg. */
   isWalkable(x: number, y: number): boolean {
-    if (!isWalkableBiom(this.worldGrid.getBiom(x, y))) return false;
-    const g = this.gebaeudeAnKachel.get(tileIndex(x, y, this.worldGrid.breite));
-    return !g || !isBlockingBuilding(g);
+    return isWalkableBiom(this.worldGrid.getBiom(x, y));
   }
 
   // ---- Aktionen ----
@@ -169,31 +134,6 @@ export class WorldSession {
     this.conn.reducers.angreifen({ npcId: target.npcId }).catch((exc) => this.notify(errorMessage(exc), "error"));
   }
 
-  /** Siedlung in Spendenreichweite (nur UX - der Server prüft selbst). */
-  nearestDonationTarget(): SiedlungRow | null {
-    return nearestSettlement(this.local.x, this.local.y, this.siedlungen.values());
-  }
-
-  /** Spendet SPENDE_MENGE Qi an die nächste Siedlung und meldet den neuen Ruf. */
-  async donate(): Promise<void> {
-    const ziel = this.nearestDonationTarget();
-    const me = this.localPlayer;
-    if (!ziel || !me) return;
-    if (me.qi < SPENDE_MENGE) {
-      this.notify(`Zu wenig Qi - eine Spende kostet ${SPENDE_MENGE} Qi.`, "warning");
-      return;
-    }
-    try {
-      await this.conn.reducers.qiSpenden({ siedlungId: ziel.siedlungId, menge: SPENDE_MENGE });
-    } catch (exc) {
-      this.notify(errorMessage(exc), "error");
-      return;
-    }
-    const sippe = this.sippen.get(ziel.sippeId);
-    const wert = this.ruf.get(ziel.sippeId) ?? 0;
-    this.notify(`${SPENDE_MENGE} Qi an ${ziel.name} gespendet - Ruf bei ${sippe?.name ?? "der Sippe"}: ${wert} (${rufBeschreibung(wert)}).`, "success");
-  }
-
   notify(message: string, kind: NoticeKind): void {
     this.events.emit("notice", message, kind);
   }
@@ -236,48 +176,6 @@ export class WorldSession {
 
   removeNpc(npcId: bigint): void {
     if (this.npcs.delete(npcId)) this.events.emit("npcRemoved", npcId);
-  }
-
-  applyGebaeude(row: GebaeudeRow): void {
-    if (row.mapId !== this.mapId) return;
-    this.setGebaeude(row);
-    this.events.emit("gebaeudeChanged", row);
-  }
-
-  removeGebaeude(row: GebaeudeRow): void {
-    if (!this.gebaeude.delete(row.gebaeudeId)) return;
-    const key = tileIndex(row.x, row.y, this.worldGrid.breite);
-    if (this.gebaeudeAnKachel.get(key)?.gebaeudeId === row.gebaeudeId) this.gebaeudeAnKachel.delete(key);
-    this.events.emit("gebaeudeRemoved", row.gebaeudeId);
-  }
-
-  applySiedlung(row: SiedlungRow): void {
-    if (row.mapId !== this.mapId) return;
-    this.siedlungen.set(row.siedlungId, row);
-    this.events.emit("siedlungChanged", row);
-  }
-
-  removeSiedlung(siedlungId: bigint): void {
-    if (this.siedlungen.delete(siedlungId)) this.events.emit("siedlungRemoved", siedlungId);
-  }
-
-  applySippe(row: SippeRow): void {
-    if (row.mapId !== this.mapId) return;
-    this.sippen.set(row.sippeId, row);
-    this.events.emit("sippeChanged", row);
-  }
-
-  removeSippe(sippeId: bigint): void {
-    this.sippen.delete(sippeId);
-  }
-
-  applyRuf(row: RufRow): void {
-    if (row.playerId === this.localPlayerId) this.ruf.set(row.sippeId, row.wert);
-  }
-
-  private setGebaeude(row: GebaeudeRow): void {
-    this.gebaeude.set(row.gebaeudeId, row);
-    this.gebaeudeAnKachel.set(tileIndex(row.x, row.y, this.worldGrid.breite), row);
   }
 
   applyTile(row: WorldTileRow): void {

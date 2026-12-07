@@ -34,17 +34,17 @@ export const Erholung = __t.object("Erholung", {
 });
 export type Erholung = __Infer<typeof Erholung>;
 
-export const Gebaeude = __t.object("Gebaeude", {
-  gebaeudeId: __t.u64(),
-  mapId: __t.u32(),
-  tileKey: __t.u64(),
-  siedlungId: __t.u64(),
-  typ: __t.u8(),
-  x: __t.i16(),
-  y: __t.i16(),
-  fortschritt: __t.u8(),
+export const KartenParameter = __t.object("KartenParameter", {
+  seed: __t.i32(),
+  wasserAnteil: __t.f64(),
+  skala: __t.f64(),
+  oktaven: __t.u8(),
+  persistenz: __t.f64(),
+  inselFalloff: __t.f64(),
+  feuchtigkeit: __t.f64(),
+  fluesse: __t.u8(),
 });
-export type Gebaeude = __Infer<typeof Gebaeude>;
+export type KartenParameter = __Infer<typeof KartenParameter>;
 
 export const LoginAttempt = __t.object("LoginAttempt", {
   playerId: __t.u64(),
@@ -61,13 +61,11 @@ export type Nachwuchs = __Infer<typeof Nachwuchs>;
 export const Npc = __t.object("Npc", {
   npcId: __t.u64(),
   mapId: __t.u32(),
-  kategorie: __t.u8(),
   art: __t.u8(),
   posX: __t.i16(),
   posY: __t.i16(),
   hp: __t.u16(),
   hpMaximum: __t.u16(),
-  sippeId: __t.u64(),
 });
 export type Npc = __Infer<typeof Npc>;
 
@@ -90,9 +88,8 @@ export const NpcEinblick = __t.object("NpcEinblick", {
   feindNpcId: __t.u64(),
   feindSpielerId: __t.u64(),
   alarmRestS: __t.i32(),
-  aufgabe: __t.u8(),
-  aufgabeZielX: __t.i16(),
-  aufgabeZielY: __t.i16(),
+  streifzielX: __t.i16(),
+  streifzielY: __t.i16(),
   fortpflanzungInS: __t.i32(),
   standUs: __t.i64(),
 });
@@ -106,7 +103,6 @@ export const NpcProfil = __t.object("NpcProfil", {
   beuteMaske: __t.u16(),
   bedrohungMaske: __t.u16(),
   fliehtVorSpielern: __t.bool(),
-  naehertSichSpielern: __t.bool(),
   ernaehrung: __t.u8(),
   sprintSchritte: __t.u8(),
   sprintDauerS: __t.i32(),
@@ -121,7 +117,6 @@ export const NpcProfil = __t.object("NpcProfil", {
   erwachsenAbS: __t.i32(),
   reproCooldownS: __t.i32(),
   wurfgroesse: __t.u8(),
-  maxProKarte: __t.i32(),
   gruppeMin: __t.u8(),
   gruppeMax: __t.u8(),
   greiftSpielerAn: __t.bool(),
@@ -145,7 +140,6 @@ export const NpcZustand = __t.object("NpcZustand", {
   feindNpcId: __t.u64(),
   feindSpielerId: __t.u64(),
   feindBisUs: __t.i64(),
-  aufgabe: __t.u8(),
   zielX: __t.i16(),
   zielY: __t.i16(),
 });
@@ -167,8 +161,6 @@ export const OekoVerlauf = __t.object("OekoVerlauf", {
   altersschwach: __t.array(__t.i32()),
   gerissen: __t.array(__t.i32()),
   durchSpieler: __t.array(__t.i32()),
-  siedlungen: __t.i32(),
-  gebaeude: __t.i32(),
 });
 export type OekoVerlauf = __Infer<typeof OekoVerlauf>;
 
@@ -194,48 +186,19 @@ export const PlayerSession = __t.object("PlayerSession", {
 });
 export type PlayerSession = __Infer<typeof PlayerSession>;
 
-export const Ruf = __t.object("Ruf", {
-  rufId: __t.u64(),
-  playerId: __t.u64(),
-  sippeId: __t.u64(),
-  wert: __t.i32(),
-});
-export type Ruf = __Infer<typeof Ruf>;
-
 export const Schonung = __t.object("Schonung", {
   tileId: __t.u64(),
 });
 export type Schonung = __Infer<typeof Schonung>;
-
-export const Siedlung = __t.object("Siedlung", {
-  siedlungId: __t.u64(),
-  mapId: __t.u32(),
-  sippeId: __t.u64(),
-  name: __t.string(),
-  zentrumX: __t.i16(),
-  zentrumY: __t.i16(),
-  holz: __t.u32(),
-  erz: __t.u32(),
-  nahrung: __t.u32(),
-});
-export type Siedlung = __Infer<typeof Siedlung>;
 
 export const SimUhr = __t.object("SimUhr", {
   id: __t.u8(),
   tick: __t.u64(),
   zeitUs: __t.i64(),
   faktor: __t.u8(),
+  pausiert: __t.bool(),
 });
 export type SimUhr = __Infer<typeof SimUhr>;
-
-export const Sippe = __t.object("Sippe", {
-  sippeId: __t.u64(),
-  mapId: __t.u32(),
-  name: __t.string(),
-  farbe: __t.u32(),
-  siedlungId: __t.u64(),
-});
-export type Sippe = __Infer<typeof Sippe>;
 
 export const StandardMap = __t.object("StandardMap", {
   id: __t.u32(),
@@ -258,6 +221,12 @@ export const WorldMeta = __t.object("WorldMeta", {
   hoehe: __t.i16(),
   wasserAnteil: __t.f32(),
   skala: __t.f32(),
+  oktaven: __t.u8(),
+  persistenz: __t.f64(),
+  inselFalloff: __t.f64(),
+  feuchtigkeit: __t.f64(),
+  fluesse: __t.u8(),
+  generatorVersion: __t.u8(),
 });
 export type WorldMeta = __Infer<typeof WorldMeta>;
 

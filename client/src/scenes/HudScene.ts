@@ -42,7 +42,6 @@ export class HudScene extends Phaser.Scene {
   private collectButton!: Button;
   private breakthroughButton!: Button;
   private attackButton!: Button;
-  private donateButton!: Button;
   private mapButton!: Button;
   private logoutButton!: Button;
   private helpText!: Phaser.GameObjects.Text;
@@ -79,9 +78,6 @@ export class HudScene extends Phaser.Scene {
       void this.session.breakthrough();
     });
     this.attackButton = new Button(this, "Angreifen", ACTION_W, ACTION_H, 0x9f3f3f, () => this.session.attack());
-    this.donateButton = new Button(this, "Qi spenden", ACTION_W, ACTION_H, 0x9f7f2f, () => {
-      void this.session.donate();
-    });
     this.mapButton = new Button(this, "Karte (M)", SMALL_W, SMALL_H, 0x3a3a4a, () => this.mapOverlay.toggle());
     this.logoutButton = new Button(this, "Logout", SMALL_W, SMALL_H, 0x3a3a4a, () => this.client.logout());
 
@@ -120,7 +116,6 @@ export class HudScene extends Phaser.Scene {
       this.collectButton,
       this.breakthroughButton,
       this.attackButton,
-      this.donateButton,
       this.mapButton,
       this.logoutButton,
       this.helpText,
@@ -156,7 +151,6 @@ export class HudScene extends Phaser.Scene {
   update(): void {
     // Hängt an der (vorhergesagten) eigenen Position und an NPC-Bewegungen - jeden Frame prüfen.
     this.attackButton.setEnabled(this.session.localPlayer !== undefined && this.session.nearestAttackTarget() !== null);
-    this.donateButton.setEnabled(this.session.localPlayer !== undefined && this.session.nearestDonationTarget() !== null);
     this.mapOverlay.update();
   }
 
@@ -213,7 +207,7 @@ export class HudScene extends Phaser.Scene {
     this.mapButton.setPosition(width - MARGIN - SMALL_W - GAP - SMALL_W / 2, smallY);
 
     // Aktions-Buttons unten rechts: nebeneinander, oder bei schmalem Fenster übereinander.
-    const actions = [this.collectButton, this.breakthroughButton, this.attackButton, this.donateButton];
+    const actions = [this.collectButton, this.breakthroughButton, this.attackButton];
     const rowWidth = actions.length * ACTION_W + (actions.length - 1) * GAP;
     const asRow = width >= rowWidth + 2 * MARGIN + 340;
     actions.forEach((button, i) => {

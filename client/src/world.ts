@@ -1,7 +1,7 @@
 import { tables, type DbConnection } from "./module_bindings";
 
 // Biom enum values match spacetimedb/Lib.cs's `Biom` byte enum.
-export const BIOM = { WASSER: 0, STRAND: 1, EBENE: 2, WALD: 3, BERG: 4, SCHNEE: 5 } as const;
+export const BIOM = { WASSER: 0, STRAND: 1, EBENE: 2, WALD: 3, BERG: 4, SCHNEE: 5, WUESTE: 6, SUMPF: 7 } as const;
 export type Biom = (typeof BIOM)[keyof typeof BIOM];
 
 const BIOM_FARBEN: Record<number, [number, number, number]> = {
@@ -11,10 +11,16 @@ const BIOM_FARBEN: Record<number, [number, number, number]> = {
   [BIOM.WALD]: [40, 110, 50],
   [BIOM.BERG]: [120, 120, 125],
   [BIOM.SCHNEE]: [240, 240, 245],
+  [BIOM.WUESTE]: [214, 172, 92],
+  [BIOM.SUMPF]: [74, 112, 98],
 };
 
+export function biomRgb(biom: number): [number, number, number] {
+  return BIOM_FARBEN[biom] || [0, 0, 0];
+}
+
 export function biomColorCss(biom: number): string {
-  const [r, g, b] = BIOM_FARBEN[biom] || [0, 0, 0];
+  const [r, g, b] = biomRgb(biom);
   return `rgb(${r},${g},${b})`;
 }
 

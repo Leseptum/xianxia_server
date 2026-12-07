@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Black-box test for NPC -> player interaction (spacetimedb/Npcs.cs, Sippen.cs):
-//   1-3. a Raeuber placed next to an *online* player attacks it every NPC tick until the
-//        player dies and respawns;
-//   4.   if the map already has a settlement: the player is moved next to it (editor),
-//        collects Qi and donates it -> a positive Ruf row for that Sippe appears.
+// Black-box test for NPC <-> player combat (spacetimedb/Npcs.cs):
+//   1-3. a Wolf is placed next to an *online* player; the player attacks it once (Angreifen),
+//        the wolf marks the player as its enemy (alarm) and fights back every NPC tick until
+//        the player dies and respawns. Neither Hase nor Wolf attacks players on its own
+//        (GreiftSpielerAn = false), so the alarm is the only way an NPC hurts a player.
 //
 // NPCs only perceive online players (Player.Online, cleared by ClientDisconnected). Every
 // `spacetime call` is its own short-lived connection, so a CLI-registered player is offline
@@ -49,17 +49,10 @@ const PlayerRow = t.row({
   tode: t.u32(),
   online: t.bool(),
 });
-const RufRow = t.row({
-  rufId: t.u64().primaryKey().name("ruf_id"),
-  playerId: t.u64().name("player_id"),
-  sippeId: t.u64().name("sippe_id"),
-  wert: t.i32(),
-});
-const tablesSchema = schema({ player: table({ name: "player" }, PlayerRow), ruf: table({ name: "ruf" }, RufRow) });
+const tablesSchema = schema({ player: table({ name: "player" }, PlayerRow) });
 const reducersSchema = reducersHelper(
   reducerSchema("register", { name: t.string(), passwordHash: t.string() }),
-  reducerSchema("qi_sammeln", {}),
-  reducerSchema("qi_spenden", { siedlungId: t.u64(), menge: t.u64() }),
+  reducerSchema("angreifen", { npcId: t.u64() }),
 );
 const REMOTE_MODULE = {
   versionInfo: { cliVersion: "2.7.0" },
@@ -94,7 +87,7 @@ const conn = await new Promise((resolve, reject) => {
 });
 await new Promise((resolve, reject) => {
   conn.subscriptionBuilder().onApplied(() => resolve())
-    .onError((ctx) => reject(new Error(JSON.stringify(ctx.event)))).subscribe(["SELECT * FROM player", "SELECT * FROM ruf"]);
+    .onError((ctx) => reject(new Error(JSON.stringify(ctx.event)))).subscribe(["SELECT * FROM player"]);
 });
 const me = (name) => [...conn.db.player.iter()].find((r) => r.name === name);
 
@@ -108,7 +101,7 @@ try {
   playerId = row.playerId;
   row.online ? ok(`online with ${row.hp}/${row.hpMaximum} HP`) : bad("player is not online after register");
 
-  console.log("=== 2. Raeuber next to the player ===");
+  console.log("=== 2. Wolf next to the player, the player attacks it ===");
   call("editor_login", JSON.stringify(EDITOR_HASH));
   const px = Math.floor(row.posX), py = Math.floor(row.posY);
   let spot = null;
@@ -117,11 +110,17 @@ try {
     if (b !== undefined && b !== 0 && b !== 4) { spot = [px + dx, py + dy]; break; }
   }
   if (!spot) throw new Error("no walkable tile next to the player");
-  call("npc_erstellen", String(row.mapId), "1", "5", String(spot[0]), String(spot[1])); // Menschen / Raeuber
-  npcId = sql(`SELECT npc_id FROM npc WHERE map_id = ${row.mapId} AND art = 5 AND pos_x = ${spot[0]} AND pos_y = ${spot[1]}`)[0]?.[0] ?? null;
-  npcId !== null ? ok(`Raeuber #${npcId} at (${spot[0]}, ${spot[1]})`) : bad("npc_erstellen failed (wrong editor hash?)");
+  call("npc_erstellen", String(row.mapId), "1", String(spot[0]), String(spot[1])); // NpcArt.Wolf
+  npcId = sql(`SELECT npc_id FROM npc WHERE map_id = ${row.mapId} AND art = 1 AND pos_x = ${spot[0]} AND pos_y = ${spot[1]}`)[0]?.[0] ?? null;
+  if (npcId === null) throw new Error("npc_erstellen failed (wrong editor hash?)");
+  ok(`Wolf #${npcId} at (${spot[0]}, ${spot[1]})`);
+  const wolfHp = () => sql(`SELECT hp FROM npc WHERE npc_id = ${npcId}`)[0]?.[0];
+  const hpVorher = wolfHp();
+  await conn.reducers.angreifen({ npcId: BigInt(npcId) });
+  const hpNachher = wolfHp();
+  hpNachher < hpVorher ? ok(`wolf HP ${hpVorher} -> ${hpNachher}`) : bad(`attack did no damage (${hpVorher} -> ${hpNachher})`);
 
-  console.log("=== 3. HP drop, then death + respawn ===");
+  console.log("=== 3. the wolf fights back: HP drop, then death + respawn ===");
   const hp0 = row.hp;
   await sleep(3000);
   row = me(name);
@@ -130,21 +129,6 @@ try {
   while (me(name).tode === 0 && Date.now() < deadline) await sleep(500);
   row = me(name);
   row.tode > 0 ? ok(`died and respawned (tode=${row.tode}, hp=${row.hp}/${row.hpMaximum})`) : bad("player never died");
-  call("npc_loeschen", String(npcId));
-  npcId = null;
-
-  console.log("=== 4. Qi donation at a settlement raises the Ruf ===");
-  const siedlung = sql(`SELECT siedlung_id, sippe_id, zentrum_x, zentrum_y FROM siedlung WHERE map_id = ${row.mapId}`)[0];
-  if (!siedlung) {
-    console.log("  SKIP: no settlement on this map yet (founding takes a while after a fresh publish)");
-  } else {
-    const [siedlungId, sippeId, zx, zy] = siedlung;
-    call("spieler_verschieben", String(playerId), `${zx}.0`, `${zy}.0`);
-    for (let n = 0; n < 2; n++) await conn.reducers.qiSammeln({});
-    await conn.reducers.qiSpenden({ siedlungId: BigInt(siedlungId), menge: 10n });
-    const ruf = [...conn.db.ruf.iter()].find((r) => r.playerId === playerId && r.sippeId === BigInt(sippeId));
-    ruf && ruf.wert > 0 ? ok(`Ruf with Sippe #${sippeId} is now ${ruf.wert}`) : bad(`no positive Ruf after donating (${ruf?.wert})`);
-  }
 } catch (e) {
   bad(String(e.message ?? e));
 } finally {

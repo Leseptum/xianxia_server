@@ -12,7 +12,6 @@ import {
 
 export default {
   mapId: __t.u32(),
-  kategorie: __t.u8(),
   art: __t.u8(),
   x: __t.i16(),
   y: __t.i16(),

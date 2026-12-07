@@ -1,6 +1,6 @@
 import * as Phaser from "phaser";
 import type { WorldSession } from "../net/WorldSession";
-import { NPC_KATEGORIE_FARBEN } from "../npc";
+import { NPC_FARBEN } from "../npc";
 
 const MINIMAP_TEXTURE = "minimap";
 
@@ -83,18 +83,8 @@ export class MapOverlay {
     const g = this.dots;
     g.clear();
     for (const npc of this.session.npcs.values()) {
-      g.fillStyle(Phaser.Display.Color.HexStringToColor(NPC_KATEGORIE_FARBEN[npc.kategorie] ?? "#ffffff").color, 1);
+      g.fillStyle(Phaser.Display.Color.HexStringToColor(NPC_FARBEN[npc.art] ?? "#ffffff").color, 1);
       this.dot(npc.posX, npc.posY, 2.5);
-    }
-    // Siedlungen als Quadrate in Sippenfarbe.
-    for (const siedlung of this.session.siedlungen.values()) {
-      const farbe = this.session.sippen.get(siedlung.sippeId)?.farbe ?? 0xffe9a8;
-      g.fillStyle(farbe, 1);
-      g.lineStyle(1.5, 0x000000, 1);
-      const x = this.left + (siedlung.zentrumX + 0.5) * this.s;
-      const y = this.top + (siedlung.zentrumY + 0.5) * this.s;
-      g.fillRect(x - 5, y - 5, 10, 10);
-      g.strokeRect(x - 5, y - 5, 10, 10);
     }
     for (const player of this.session.players.values()) {
       if (player.playerId === this.session.localPlayerId) continue;

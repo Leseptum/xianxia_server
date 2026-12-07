@@ -3,7 +3,7 @@ import type { Player as PlayerRow, Npc as NpcRow } from "./module_bindings/types
 import { connect, clearCachedIdentity } from "./connection";
 import { sha256Hex } from "./sha256";
 import { loadWorld, biomColorCss, BIOM, type WorldGrid } from "./world";
-import { NPC_ART_NAMES, NPC_KATEGORIE_FARBEN } from "./npc";
+import { NPC_ART_NAMES, NPC_FARBEN } from "./npc";
 import { CONFIG } from "./config";
 
 let connection: DbConnection | null = null;
@@ -160,7 +160,6 @@ export function toPlayerState(row: PlayerRow): PlayerState {
 
 interface NpcState {
   npcId: bigint;
-  kategorie: number;
   art: number;
   posX: number;
   posY: number;
@@ -171,7 +170,6 @@ interface NpcState {
 function toNpcState(row: NpcRow): NpcState {
   return {
     npcId: row.npcId,
-    kategorie: row.kategorie,
     art: row.art,
     posX: row.posX,
     posY: row.posY,
@@ -489,7 +487,7 @@ function drawNpcs(): void {
 
     ctx.beginPath();
     ctx.arc(screenX, screenY, CONFIG.TILE_SIZE / 2 - 2, 0, 2 * Math.PI);
-    ctx.fillStyle = NPC_KATEGORIE_FARBEN[npc.kategorie];
+    ctx.fillStyle = NPC_FARBEN[npc.art] ?? "#ffffff";
     ctx.fill();
     ctx.lineWidth = 1;
     ctx.strokeStyle = "#000";
@@ -547,7 +545,7 @@ function drawFullMap(): void {
 
     ctx.beginPath();
     ctx.arc(px, py, 3, 0, 2 * Math.PI);
-    ctx.fillStyle = NPC_KATEGORIE_FARBEN[npc.kategorie];
+    ctx.fillStyle = NPC_FARBEN[npc.art] ?? "#ffffff";
     ctx.fill();
   }
 }

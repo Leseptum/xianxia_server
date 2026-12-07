@@ -10,10 +10,14 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
-export default __t.row({
-  sippeId: __t.u64().primaryKey().name("sippe_id"),
-  mapId: __t.u32().name("map_id"),
+import {
+  KartenParameter,
+} from "./types";
+
+export default {
   name: __t.string(),
-  farbe: __t.u32(),
-  siedlungId: __t.u64().name("siedlung_id"),
-});
+  get parameter() {
+    return KartenParameter;
+  },
+  kacheln: __t.byteArray(),
+};

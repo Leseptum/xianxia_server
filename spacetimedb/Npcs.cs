@@ -9,13 +9,16 @@ using System.Collections.Generic;
 // Cooldowns, Nachwachsen, Erholung) rechnen mit ihr statt mit der echten Zeit. Der Zeitraffer
 // (SimUhr.Faktor, Editor-Reducer ZeitrafferSetzen) bestimmt nur, wie oft der Tick in echter Zeit
 // läuft. Schafft der Server das Intervall nicht, läuft die ganze Simulation gleichmäßig langsamer.
+// Pause (SimUhr.Pausiert, Editor-Reducer SimulationPausieren): der NpcTickTimer wird entfernt,
+// die Spieluhr steht - kein NPC handelt, nichts wächst nach, niemand verhungert. Nur global,
+// weil alle Karten eine Spielzeit teilen (eine pausierte Karte hätte beim Fortsetzen veraltete
+// Hunger-/Alterszeitstempel). Spieler laufen weiter in echter Zeit (OekoTick).
 // Im NpcTick laufen alle NPC-Teile, jeweils in ihrem Takt (alle n Ticks, pro NPC über die NpcId
 // gestaffelt, damit keine Lastspitzen entstehen):
 //   jeder Tick: Wahrnehmen -> Fliehen / Jagen+Angreifen / Fressen / Annähern / Wandern
 //   TOD_TAKT, GRUPPEN_TAKT, FORTPFLANZUNG_TAKT: gestaffelt pro NPC
-//   SIPPEN_TAKT, NACHWACHS_TAKT, ERHOLUNG_TAKT: für die Karte bzw. alle Karten
-// OekoTick (5 s echte Zeit): nur noch Spieler-Regeneration - Spieler leben in echter Zeit,
-// ebenso die Heilung an Siedlungen (im NpcTick, aber im 5-s-Echtzeittakt).
+//   NACHWACHS_TAKT, ERHOLUNG_TAKT: für alle Karten
+// OekoTick (5 s echte Zeit): nur noch Spieler-Regeneration - Spieler leben in echter Zeit.
 //
 // Interner Zustand (Hunger, Alter, Sprint, Cooldowns) liegt in der privaten Tabelle
 // NpcZustand - deren Änderungen gehen an keinen Client. Zeiten werden als Zeitstempel
@@ -33,7 +36,6 @@ public static partial class Module
     private const byte ZEITRAFFER_MAX   = 20;
     // Takte in Ticks (= Sekunden Spielzeit).
     private const int  TOD_TAKT           = 5;   // Verhungern/Altersschwäche prüfen
-    private const int  SIPPEN_TAKT        = 5;   // Siedlungswirtschaft (Felder, Bauplanung, Abspaltung)
     private const int  GRUPPEN_TAKT       = 10;  // Gruppenbildung
     private const int  NACHWACHS_TAKT     = 15;  // fällige Kräuter/Holz
     private const int  FORTPFLANZUNG_TAKT = 30;  // Paarung (jede Prüfung mit erfüllten Bedingungen zeugt Nachwuchs)
@@ -66,58 +68,35 @@ public static partial class Module
     private const int    STREIFZUG_MAX          = 24;   // ... höchstens so weit
     private const int    STREIFZUG_SICHT        = 3;    // Pflanzenfresser bewerten Streifzugziele nach den Kräutern im 7x7 darum
 
-    private static readonly ushort[] TIERE_HP      = { 20, 40, 70 };   // Hase, Wolf, Tiger
-    private static readonly ushort[] MENSCHEN_HP   = { 50, 60, 80 };   // Wanderer, Einsiedler, Raeuber
-    private static readonly ushort[] FABELWESEN_HP = { 90, 70, 130 };  // Fuchsgeist, KranichFee, Berggeist
+    private static readonly ushort[] NPC_HP = { 20, 40 }; // Hase, Wolf
 
-    // Indiziert nach Biom-Byte. Wasser/Berg immer 0 (unbegehbar). Schnee vorerst ebenfalls 0
-    // (Tuning-Entscheidung, keine Begehbarkeitsregel).
-    private static readonly float[] NPC_SPAWN_CHANCE = { 0f, 0.004f, 0.006f, 0.01f, 0f, 0f };
+    // Spawnchance einer Herde/eines Rudels pro Kachel, indiziert nach Biom-Byte. Wasser/Berg immer 0
+    // (unbegehbar), Schnee vorerst ebenfalls 0 (Tuning-Entscheidung, keine Begehbarkeitsregel).
+    // Werte = frühere Gesamtchance × Tier-Anteil des Bioms, so bleibt die Tierdichte wie vor dem
+    // Entfernen der übrigen Arten (07.12.2026).
+    private static readonly float[] NPC_SPAWN_CHANCE = { 0f, 0.0012f, 0.0024f, 0.006f, 0f, 0f, 0.0004f, 0.002f };
 
-    // Pro Biom Gewichte [Tiere, Menschen, Fabelwesen] (werden in KategorieWuerfeln normalisiert).
-    private static readonly float[][] NPC_KATEGORIE_GEWICHTE = {
-        new float[] { 0f,   0f,   0f   }, // Wasser (ungenutzt)
-        new float[] { 0.30f,0.50f,0.20f}, // Strand
-        new float[] { 0.40f,0.50f,0.10f}, // Ebene
-        new float[] { 0.60f,0.10f,0.30f}, // Wald
-        new float[] { 0f,   0f,   0f   }, // Berg (ungenutzt)
-        new float[] { 0.20f,0.10f,0.70f}, // Schnee
-    };
-
-    // Obergrenzen fürs Nachwachsen, nach Biom-Byte - entsprechen den Maxima aus RessourceMenge
-    // (Wald = Zielbiom, sonstiges Land = max/3). Strand: keine Kräuter - Endstufe der
-    // Überweidung (KraeuterFressen: Wald -> Ebene -> Strand, sobald eine Kachel kahl ist).
-    private static readonly byte[] KRAEUTER_MAX = { 0, 0, 2, 8, 2, 0 };
-    private static readonly byte[] HOLZ_MAX     = { 0, 2, 2, 6, 2, 0 };
+    // Obergrenzen fürs Nachwachsen, nach Biom-Byte (Wasser, Strand, Ebene, Wald, Berg, Schnee,
+    // Wüste, Sumpf). Strand: keine Kräuter - Endstufe der Überweidung (KraeuterFressen: Ebene ->
+    // Strand, sobald eine Kachel kahl ist). Die Startmengen würfelt der Kartengenerator
+    // (Kartengenerator.cs) unabhängig davon.
+    private static readonly byte[] KRAEUTER_MAX = { 0, 0, 2, 8, 2, 0, 1, 6 };
+    private static readonly byte[] HOLZ_MAX     = { 0, 2, 2, 6, 2, 0, 0, 1 };
 
     // ---------------------------------------------------------------- Enums & Profile
 
-    public enum NpcKategorie : byte
-    {
-        Tiere      = 0,
-        Menschen   = 1,
-        Fabelwesen = 2
-    }
-
-    // Flaches Roster, gruppiert nach Kategorie (0-2 Tiere, 3-5 Menschen, 6-8 Fabelwesen) -
-    // die Reihenfolge ist wichtig für ArtWuerfeln/HpFuerArt, nicht ohne Anpassung umsortieren.
+    // Indiziert NPC_VERHALTEN und NPC_HP. Die übrigen Arten (Tiger, Menschen samt Sippen,
+    // Fabelwesen) wurden am 07.12.2026 entfernt.
     public enum NpcArt : byte
     {
-        Hase        = 0,
-        Wolf        = 1,
-        Tiger       = 2,
-        Wanderer    = 3,
-        Einsiedler  = 4,
-        Raeuber     = 5,
-        Fuchsgeist  = 6,
-        KranichFee  = 7,
-        Berggeist   = 8
+        Hase = 0,
+        Wolf = 1,
     }
-    private const int NPC_ARTEN = 9;
+    private const int NPC_ARTEN = 2;
 
     private enum Ernaehrung : byte
     {
-        Keine    = 0, // wird nie hungrig (z. B. Berggeist)
+        Keine    = 0, // wird nie hungrig
         Pflanzen = 1, // frisst Kräuter von Kacheln
         Fleisch  = 2, // jagt Beute (BeuteMaske)
         Alles    = 3  // jagt, wenn Beute in Sicht, sonst Kräuter
@@ -134,14 +113,13 @@ public static partial class Module
         public ushort     BeuteMaske;          // wird gejagt, solange hungrig
         public ushort     BedrohungMaske;      // davor wird immer geflohen
         public bool       FliehtVorSpielern;
-        public bool       NaehertSichSpielern; // nur Annäherung, kein Kampf
         public Ernaehrung Ernaehrung;
         public byte       SprintSchritte;      // Felder pro Tick beim Jagen/Fliehen (1 = kein Sprint); Jäger 3 > Beute 2, sonst holen sie nur in der Erschöpfungsphase der Beute auf. Max 3 (SNAP_DISTANCE im Client)
         public int        SprintDauerS;        // so lange hält der Sprint ...
         public int        ErholungS;           // ... danach so lange erschöpft (nur 1 Feld/Tick)
         public ushort     Schaden;             // pro Angriff auf andere NPCs
         public float      Masse;               // kg (fiktiv) - daraus HungrigNachS/VerhungertNachS (MitStoffwechsel)
-        public float      SpawnGewicht;        // relative Häufigkeit innerhalb der Kategorie beim Spawn
+        public float      SpawnGewicht;        // relative Häufigkeit beim Kartenspawn
         public int        HungrigNachS;        // ab dann wird aktiv Futter gesucht (berechnet)
         public int        VerhungertNachS;     // ab dann stirbt der NPC (berechnet, 0 = nie)
         public int        LebensdauerS;        // ab dann droht Alterstod (0 = unsterblich)
@@ -151,7 +129,7 @@ public static partial class Module
         public int        DichteMax;           // so viele Artgenossen in DichteRadius: keine Fortpflanzung (0 = aus)
         public int        DichteRadius;        // Umkreis für DichteMax (Tschebyschew)
         public byte       GruppeMin, GruppeMax; // Rudel/Herde beim Spawn; 0/1 = Einzelgänger
-        public bool       GreiftSpielerAn;     // hungrig: Spieler zählen als Beute; NaehertSichSpielern: greift bei Kontakt an
+        public bool       GreiftSpielerAn;     // hungrig: Spieler zählen als Beute
     }
 
     private static ushort Maske(params NpcArt[] arten)
@@ -161,21 +139,21 @@ public static partial class Module
         return m;
     }
 
-    // Indiziert direkt per (byte)NpcArt (0-8).
+    // Indiziert direkt per (byte)NpcArt.
     private static readonly NpcVerhalten[] NPC_VERHALTEN = MitStoffwechsel(new NpcVerhalten[]
     {
         // Hase (0): schreckhafte Beute, vermehrt sich schnell.
         new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.07f, Wahrnehmungsradius = 5,
-            BeuteMaske = 0, BedrohungMaske = Maske(NpcArt.Wolf, NpcArt.Tiger, NpcArt.Fuchsgeist),
+            BeuteMaske = 0, BedrohungMaske = Maske(NpcArt.Wolf),
             FliehtVorSpielern = true, Ernaehrung = Ernaehrung.Pflanzen,
             SprintSchritte = 2, SprintDauerS = 4, ErholungS = 8, Schaden = 0,
             Masse = 2f, SpawnGewicht = 6f, LebensdauerS = 900,
             ReproCooldownS = 180, Wurfgroesse = 2, // 60 s: +40 %/min; 120 s: 10.000 Hasen in 20 Spielmin (Tick 5 s); 300 s / 1 Junges: nur Ersatz
             DichteMax = 10, DichteRadius = 5, // Hasendeckel: im Gedränge kein Nachwuchs, nur am Rand - die Population breitet sich aus statt sich zu stapeln (17.000 Hasen ohne)
             GruppeMin = 3, GruppeMax = 5 },
-        // Wolf (1): jagt Hasen, flieht vor Tiger und Berggeist.
+        // Wolf (1): jagt Hasen, fürchtet nichts.
         new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.05f, Wahrnehmungsradius = 6,
-            BeuteMaske = Maske(NpcArt.Hase), BedrohungMaske = Maske(NpcArt.Tiger, NpcArt.Berggeist),
+            BeuteMaske = Maske(NpcArt.Hase), BedrohungMaske = 0,
             Ernaehrung = Ernaehrung.Fleisch,
             SprintSchritte = 3, SprintDauerS = 8, ErholungS = 10, Schaden = 20,
             Masse = 40f, SpawnGewicht = 2f, LebensdauerS = 1500,
@@ -186,60 +164,8 @@ public static partial class Module
             // Revier: ab 6 anderen Wölfen in 20 Feldern kein Nachwuchs (~24 pro 80x80-Gehege). Ohne schwang
             // die Kopplung über Beute zu stark: bis 117 Wölfe pro Gehege, Hasen ausgerottet, Wölfe verhungert.
             DichteMax = 6, DichteRadius = 20,
-            GruppeMin = 3, GruppeMax = 4 },
-        // Tiger (2): Spitzenprädator, fürchtet nichts.
-        new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.04f, Wahrnehmungsradius = 7,
-            BeuteMaske = Maske(NpcArt.Hase, NpcArt.Wolf), BedrohungMaske = 0,
-            Ernaehrung = Ernaehrung.Fleisch,
-            SprintSchritte = 3, SprintDauerS = 6, ErholungS = 12, Schaden = 30,
-            Masse = 200f, SpawnGewicht = 1f, LebensdauerS = 2400,
-            ReproCooldownS = 400, Wurfgroesse = 1,
-            GreiftSpielerAn = true },
-        // Wanderer (3): Allesfresser, flieht vor Raubtieren und Räubern.
-        new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.05f, Wahrnehmungsradius = 4,
-            BeuteMaske = Maske(NpcArt.Hase), BedrohungMaske = Maske(NpcArt.Wolf, NpcArt.Tiger, NpcArt.Raeuber),
-            Ernaehrung = Ernaehrung.Alles,
-            SprintSchritte = 2, SprintDauerS = 3, ErholungS = 10, Schaden = 8,
-            Masse = 60f, SpawnGewicht = 5f, LebensdauerS = 3600,
-            ReproCooldownS = 300, Wurfgroesse = 1,
-            GruppeMin = 3, GruppeMax = 6 },
-        // Einsiedler (4): bleibt an Ort, sammelt Kräuter, meidet Räuber und Besucher.
-        new NpcVerhalten { WandertBeiLeerlauf = false, WanderChance = 0f, Wahrnehmungsradius = 3,
-            BeuteMaske = 0, BedrohungMaske = Maske(NpcArt.Raeuber),
-            FliehtVorSpielern = true, Ernaehrung = Ernaehrung.Pflanzen,
-            SprintSchritte = 1, Schaden = 0,
-            Masse = 60f, SpawnGewicht = 1f, LebensdauerS = 4000,
-            ReproCooldownS = 600, Wurfgroesse = 1 },
-        // Raeuber (5): überfällt Menschen und jagt Hasen, pirscht sich an Spieler heran.
-        new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.07f, Wahrnehmungsradius = 6,
-            BeuteMaske = Maske(NpcArt.Wanderer, NpcArt.Einsiedler, NpcArt.Hase), BedrohungMaske = Maske(NpcArt.Tiger),
-            NaehertSichSpielern = true, Ernaehrung = Ernaehrung.Alles,
-            SprintSchritte = 2, SprintDauerS = 5, ErholungS = 10, Schaden = 15,
-            Masse = 70f, SpawnGewicht = 2f, LebensdauerS = 3000,
-            ReproCooldownS = 400, Wurfgroesse = 1,
-            GruppeMin = 2, GruppeMax = 3,
-            GreiftSpielerAn = true },
-        // Fuchsgeist (6): Trickster, jagt Hasen, flieht vor Berggeist.
-        new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.06f, Wahrnehmungsradius = 5,
-            BeuteMaske = Maske(NpcArt.Hase), BedrohungMaske = Maske(NpcArt.Berggeist),
-            Ernaehrung = Ernaehrung.Fleisch,
-            SprintSchritte = 3, SprintDauerS = 8, ErholungS = 8, Schaden = 20,
-            Masse = 30f, SpawnGewicht = 1.5f, LebensdauerS = 6000,
-            ReproCooldownS = 500, Wurfgroesse = 1 },
-        // KranichFee (7): scheu, flieht vor fast allem und vor Spielern.
-        new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.03f, Wahrnehmungsradius = 6,
-            BeuteMaske = 0, BedrohungMaske = Maske(NpcArt.Wolf, NpcArt.Tiger, NpcArt.Raeuber, NpcArt.Fuchsgeist),
-            FliehtVorSpielern = true, Ernaehrung = Ernaehrung.Pflanzen,
-            SprintSchritte = 2, SprintDauerS = 6, ErholungS = 10, Schaden = 0,
-            Masse = 10f, SpawnGewicht = 2f, LebensdauerS = 6000,
-            ReproCooldownS = 500, Wurfgroesse = 1,
-            GruppeMin = 2, GruppeMax = 3 },
-        // Berggeist (8): stoischer Wächter, braucht keine Nahrung, unsterblich, sehr selten Nachwuchs.
-        new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.02f, Wahrnehmungsradius = 4,
-            BeuteMaske = 0, BedrohungMaske = 0, Ernaehrung = Ernaehrung.Keine,
-            SprintSchritte = 1, Schaden = 0,
-            Masse = 500f, SpawnGewicht = 1f, LebensdauerS = 0,
-            ReproCooldownS = 1800, Wurfgroesse = 1 },
+            GruppeMin = 3, GruppeMax = 4,
+            GreiftSpielerAn = false }, // Rudel verteidigen sich gegen Spieler (Alarm), jagen sie aber nicht
     });
 
     // Hunger- und Fastenzeiten aus der Körpermasse statt handgesetzter Sekunden - so bleiben die
@@ -263,13 +189,11 @@ public static partial class Module
     {
         [PrimaryKey] [AutoInc] public ulong NpcId;
         [SpacetimeDB.Index.BTree] public uint MapId;
-        public byte   Kategorie;   // NpcKategorie
         public byte   Art;         // NpcArt
         public short  PosX;
         public short  PosY;
         public ushort Hp;
         public ushort HpMaximum;
-        public ulong  SippeId;     // 0 = keiner Sippe zugehörig (Sippen: Menschen in Siedlungen)
     }
 
     // Nicht Public: interner Simulationszustand, eine Zeile pro Npc (gleiche NpcId). Alle
@@ -287,8 +211,7 @@ public static partial class Module
         public ulong FeindNpcId;       // wer diesen NPC zuletzt angegriffen hat (0 = niemand) ...
         public ulong FeindSpielerId;   // ... bzw. welcher Spieler
         public long  FeindBisUs;       // so lange gilt der Angreifer als Feind (Alarm für die Gruppe)
-        public byte  Aufgabe;          // Arbeits-Zustandsmaschine der Sippen, 0 = keine
-        public short ZielX;
+        public short ZielX;            // Streifzugziel, (0, 0) = keins
         public short ZielY;
     }
 
@@ -337,6 +260,8 @@ public static partial class Module
         public ulong Tick;
         public long  ZeitUs;  // Spielzeit in µs; startet bei der echten Zeit der ersten Nutzung
         public byte  Faktor;  // NpcTicks pro echter Sekunde
+        // Angehängt mit Default, damit bestehende Datenbanken ohne Datenverlust migrieren.
+        [SpacetimeDB.Default(false)] public bool Pausiert; // NPC-Simulation angehalten (kein NpcTickTimer)
     }
 
     // Scheduled-Table-Muster aus AGENTS.md. Kein Client abonniert die Timer-Tabellen.
@@ -361,7 +286,7 @@ public static partial class Module
     // Von Init aufgerufen; legt fehlende Timer an.
     private static void NpcTimerAnlegen(ReducerContext ctx)
     {
-        if (!ctx.Db.NpcTickTimer.Iter().Any())
+        if (!UhrLesen(ctx).Pausiert && !ctx.Db.NpcTickTimer.Iter().Any())
             ctx.Db.NpcTickTimer.Insert(new NpcTickTimer
                 { ScheduledId = 0, ScheduledAt = new ScheduleAt.Interval(TickIntervall(UhrLesen(ctx).Faktor)) });
         if (!ctx.Db.OekoTickTimer.Iter().Any())
@@ -400,7 +325,7 @@ public static partial class Module
     {
         var u = ctx.Db.SimUhr.Id.Find(0);
         if (u != null) return u.Value;
-        var neu = new SimUhr { Id = 0, Tick = 0, ZeitUs = ctx.Timestamp.MicrosecondsSinceUnixEpoch, Faktor = ZEITRAFFER_START };
+        var neu = new SimUhr { Id = 0, Tick = 0, ZeitUs = ctx.Timestamp.MicrosecondsSinceUnixEpoch, Faktor = ZEITRAFFER_START, Pausiert = false };
         ctx.Db.SimUhr.Insert(neu);
         return neu;
     }
@@ -411,9 +336,6 @@ public static partial class Module
     // Gestaffelter Takt: ein NPC kommt in jedem takt-ten Tick dran, verschiedene NPCs in verschiedenen.
     private static bool ImTakt(ulong npcId, ulong tick, int takt) => (npcId + tick) % (ulong)takt == 0;
 
-    // Modulspeicher: letzter 5-s-Echtzeittakt für die Heilung an Siedlungen.
-    private static long LETZTER_HEILTAKT = -1;
-
     // Editor: Zeitraffer = NpcTicks pro echter Sekunde (1 = Echtzeit). Wirkt sofort.
     [SpacetimeDB.Reducer]
     public static void ZeitrafferSetzen(ReducerContext ctx, byte faktor)
@@ -423,11 +345,40 @@ public static partial class Module
         var u = UhrLesen(ctx);
         u.Faktor = faktor;
         ctx.Db.SimUhr.Id.Update(u);
+        // In der Pause nur den Faktor merken - der Timer entsteht erst beim Fortsetzen.
+        if (!u.Pausiert) NpcTimerNeu(ctx, faktor);
+        Log.Info($"Editor setzt Zeitraffer auf {faktor}x (NpcTick alle {TickIntervall(faktor).TotalMilliseconds} ms)"
+            + (u.Pausiert ? ", Simulation pausiert." : "."));
+    }
+
+    // Editor: NPC-Simulation anhalten (true) oder fortsetzen (false). Wirkt sofort, global für
+    // alle Karten; mehrfaches Setzen desselben Werts ist harmlos.
+    [SpacetimeDB.Reducer]
+    public static void SimulationPausieren(ReducerContext ctx, bool pausiert)
+    {
+        if (!EditorAuthorized(ctx)) return;
+        var u = UhrLesen(ctx);
+        u.Pausiert = pausiert;
+        ctx.Db.SimUhr.Id.Update(u);
+        if (pausiert) NpcTimerEntfernen(ctx);
+        else NpcTimerNeu(ctx, u.Faktor);
+        Log.Info(pausiert
+            ? $"Editor pausiert die NPC-Simulation (Tick {u.Tick})."
+            : $"Editor setzt die NPC-Simulation fort (Tick {u.Tick}, Zeitraffer {u.Faktor}x).");
+    }
+
+    private static void NpcTimerEntfernen(ReducerContext ctx)
+    {
         var alt = new List<ulong>();
         foreach (var t in ctx.Db.NpcTickTimer.Iter()) alt.Add(t.ScheduledId);
         foreach (var id in alt) ctx.Db.NpcTickTimer.ScheduledId.Delete(id);
+    }
+
+    // Ersetzt alle NpcTickTimer-Zeilen durch genau eine mit dem Intervall zum Faktor.
+    private static void NpcTimerNeu(ReducerContext ctx, byte faktor)
+    {
+        NpcTimerEntfernen(ctx);
         ctx.Db.NpcTickTimer.Insert(new NpcTickTimer { ScheduledId = 0, ScheduledAt = new ScheduleAt.Interval(TickIntervall(faktor)) });
-        Log.Info($"Editor setzt Zeitraffer auf {faktor}x (NpcTick alle {TickIntervall(faktor).TotalMilliseconds} ms).");
     }
 
     // ---------------------------------------------------------------- Biom-Cache
@@ -448,6 +399,15 @@ public static partial class Module
         public byte[] Kraeuter = Array.Empty<byte>();
     }
     private static readonly Dictionary<uint, BiomCacheEintrag> BIOM_CACHE = new();
+
+    // KarteLoeschen: Modulspeicher einer gelöschten Karte freigeben (MapIds werden nie wiederverwendet).
+    private static void KartenSpeicherVergessen(uint mapId)
+    {
+        BIOM_CACHE.Remove(mapId);
+        OEKO_ZAEHLER.Remove(mapId);
+        LETZTE_VERLAUFSMINUTE.Remove(mapId);
+        VERHALTEN_ZAEHLER.Remove(mapId);
+    }
 
     private static BiomCacheEintrag TerrainCache(ReducerContext ctx, uint mapId)
     {
@@ -492,7 +452,7 @@ public static partial class Module
         k.BiomAenderungen.Add((idx, biom));
     }
 
-    // Kräutermenge durch die Simulation (Fressen, Sippen-Ernte): wie BiomAendern. Die
+    // Kräutermenge durch die Simulation (Fressen): wie BiomAendern. Die
     // WorldTile-Zeile schreibt der Aufrufer.
     private static void KraeuterAendern(KartenZustand k, int idx, byte menge)
     {
@@ -578,13 +538,12 @@ public static partial class Module
         foreach (var (mapId, liste) in proKarte) BiomCachePatchen(ctx, mapId, liste);
     }
 
-    // Gleiche Regel wie IstBegehbar (BiomBegehbar + blockierende Gebäude), nur aus dem Cache
-    // bzw. der Tick-lokalen Kopie, in der SippenLaden Gebäude als BIOM_GEBAEUDE markiert.
+    // Gleiche Regel wie IstBegehbar (BiomBegehbar), nur aus dem Cache bzw. der Tick-lokalen Kopie.
     private static bool Begehbar(byte[] biome, int x, int y)
     {
         if (x < 0 || x >= WELT_BREITE || y < 0 || y >= WELT_HOEHE) return false;
         byte b = biome[x + y * WELT_BREITE];
-        return b == BIOM_UNBEKANNT || (b != BIOM_GEBAEUDE && BiomBegehbar(b));
+        return b == BIOM_UNBEKANNT || BiomBegehbar(b);
     }
 
     // Ein NPC pro Kachel: belegt zählt NPCs je Kachel (x + y*WELT_BREITE, gesättigt bei 255);
@@ -660,7 +619,7 @@ public static partial class Module
         public byte[]       Biome = Array.Empty<byte>(); // aus BiomKarte (Cache)
         public List<(int Idx, byte Biom)> BiomAenderungen = new(); // Überweidung in diesem Tick
         public byte[]       Kraeuter = Array.Empty<byte>(); // aus KraeuterKarte (Cache)
-        public List<(int Idx, byte Menge)> KraeuterAenderungen = new(); // gefressen/geerntet in diesem Tick
+        public List<(int Idx, byte Menge)> KraeuterAenderungen = new(); // gefressen in diesem Tick
         public byte[]       Belegt = new byte[WELT_BREITE * WELT_HOEHE]; // NPCs je Kachel (Frei/Belegen)
         public Npc[]        Npcs = Array.Empty<Npc>();
         public NpcZustand[] Zustand = Array.Empty<NpcZustand>();
@@ -679,12 +638,6 @@ public static partial class Module
         public int          Lebend;
         public Dictionary<ulong, int>    IndexVonId = new();
         public Dictionary<ulong, Gruppe> Gruppen = new();
-        // Sippen.cs
-        public Dictionary<ulong, Sippe>        Sippen = new();
-        public Dictionary<ulong, SiedlungInfo> Siedlungen = new();
-        public Dictionary<int, Gebaeude>       Gebaeude = new();   // Schlüssel x + y*WELT_BREITE
-        public Dictionary<ulong, int>          SippenMitglieder = new();
-        public Dictionary<(ulong Spieler, ulong Sippe), int> Ruf = new();
     }
 
     // Pro Tick aus den Mitgliedern berechnet: Mittelpunkt (Zusammenhalt) und Alarm (Verteidigung).
@@ -759,8 +712,6 @@ public static partial class Module
                 }
             }
         }
-        SippenLaden(ctx, k);
-        RufLaden(ctx, k);
         return k;
     }
 
@@ -781,7 +732,6 @@ public static partial class Module
             if (k.ZustandNeu[i]) ctx.Db.NpcZustand.Insert(k.Zustand[i]);
             else if (k.ZustandGeaendert[i]) ctx.Db.NpcZustand.NpcId.Update(k.Zustand[i]);
         }
-        SiedlungenSpeichern(ctx, k);
     }
 
     private static NpcZustand ZustandInitial(ReducerContext ctx, ulong npcId, uint mapId, byte art, long jetzt, bool verteilt,
@@ -802,7 +752,6 @@ public static partial class Module
             FeindNpcId            = 0,
             FeindSpielerId        = 0,
             FeindBisUs            = 0,
-            Aufgabe               = 0,
             ZielX                 = 0,
             ZielY                 = 0,
         };
@@ -824,21 +773,19 @@ public static partial class Module
     // Einziger Weg, einen NPC anzulegen: Npc-Zeile + passende NpcZustand-Zeile.
     // gruendetGruppe: der NPC wird Gründer einer neuen Gruppe (GruppeId = eigene NpcId),
     // sonst tritt er der Gruppe gruppeId bei (0 = Einzelgänger).
-    private static Npc NpcEinfuegen(ReducerContext ctx, uint mapId, byte kategorie, byte art, short x, short y,
-        long jetzt, bool verteilt, ulong gruppeId = 0, bool gruendetGruppe = false, ulong sippeId = 0)
+    private static Npc NpcEinfuegen(ReducerContext ctx, uint mapId, byte art, short x, short y,
+        long jetzt, bool verteilt, ulong gruppeId = 0, bool gruendetGruppe = false)
     {
-        ushort hp = HpFuerArt(art);
+        ushort hp = NPC_HP[art];
         var npc = ctx.Db.Npc.Insert(new Npc
         {
             NpcId     = 0, // AutoInc
             MapId     = mapId,
-            Kategorie = kategorie,
             Art       = art,
             PosX      = x,
             PosY      = y,
             Hp        = hp,
             HpMaximum = hp,
-            SippeId   = sippeId
         });
         ctx.Db.NpcZustand.Insert(ZustandInitial(ctx, npc.NpcId, mapId, art, jetzt, verteilt,
             gruendetGruppe ? npc.NpcId : gruppeId));
@@ -880,8 +827,7 @@ public static partial class Module
             float chance = NPC_SPAWN_CHANCE[tile.BiomTyp];
             if (chance <= 0f || ctx.Rng.NextDouble() >= chance) continue;
 
-            var kategorie = KategorieWuerfeln(ctx, NPC_KATEGORIE_GEWICHTE[tile.BiomTyp]);
-            byte art = ArtWuerfeln(ctx, kategorie);
+            byte art = ArtWuerfeln(ctx);
             GruppeSpawnen(ctx, biome, belegt, mapId, art, tile.X, tile.Y, jetzt);
         }
     }
@@ -890,66 +836,37 @@ public static partial class Module
     private static void GruppeSpawnen(ReducerContext ctx, byte[] biome, byte[] belegt, uint mapId, byte art, short x, short y, long jetzt)
     {
         var p = NPC_VERHALTEN[art];
-        byte kategorie = KategorieFuerArt(art);
         Belegen(belegt, x, y);
         if (p.GruppeMax <= 1)
         {
-            NpcEinfuegen(ctx, mapId, kategorie, art, x, y, jetzt, verteilt: true);
+            NpcEinfuegen(ctx, mapId, art, x, y, jetzt, verteilt: true);
             return;
         }
-        ulong sippeId = art == (byte)NpcArt.Wanderer ? SippeAnlegen(ctx, mapId).SippeId : 0;
-        var gruender = NpcEinfuegen(ctx, mapId, kategorie, art, x, y, jetzt, verteilt: true, gruendetGruppe: true, sippeId: sippeId);
+        var gruender = NpcEinfuegen(ctx, mapId, art, x, y, jetzt, verteilt: true, gruendetGruppe: true);
         int groesse = ctx.Rng.Next(p.GruppeMin, p.GruppeMax + 1);
         short px = x, py = y;
         for (int m = 1; m < groesse; m++)
         {
             if (!ZufaelligerSchritt(ctx, biome, belegt, px, py, out short mx, out short my)) break;
             Belegen(belegt, mx, my);
-            NpcEinfuegen(ctx, mapId, kategorie, art, mx, my, jetzt, verteilt: true, gruppeId: gruender.NpcId, sippeId: sippeId);
+            NpcEinfuegen(ctx, mapId, art, mx, my, jetzt, verteilt: true, gruppeId: gruender.NpcId);
             px = mx; py = my;
         }
     }
 
-    private static NpcKategorie KategorieWuerfeln(ReducerContext ctx, float[] gewichte)
+    // Eine Art, gewichtet nach SpawnGewicht (viel mehr Hasen als Wölfe - gleichverteilt starteten
+    // Raubtiere weit über ihrer Nahrungsgrundlage).
+    private static byte ArtWuerfeln(ReducerContext ctx)
     {
-        float summe = gewichte[0] + gewichte[1] + gewichte[2];
-        float r = (float)ctx.Rng.NextDouble() * summe;
-        if (r < gewichte[0]) return NpcKategorie.Tiere;
-        if (r < gewichte[0] + gewichte[1]) return NpcKategorie.Menschen;
-        return NpcKategorie.Fabelwesen;
-    }
-
-    // Eine der 3 Arten der Kategorie, gewichtet nach SpawnGewicht (z. B. viel mehr Hasen als
-    // Wölfe - gleichverteilt starteten Raubtiere weit über ihrer Nahrungsgrundlage).
-    private static byte ArtWuerfeln(ReducerContext ctx, NpcKategorie kategorie)
-    {
-        byte erste = kategorie switch
-        {
-            NpcKategorie.Tiere    => (byte)NpcArt.Hase,
-            NpcKategorie.Menschen => (byte)NpcArt.Wanderer,
-            _                     => (byte)NpcArt.Fuchsgeist,
-        };
         float summe = 0;
-        for (int a = erste; a < erste + 3; a++) summe += NPC_VERHALTEN[a].SpawnGewicht;
+        for (int a = 0; a < NPC_ARTEN; a++) summe += NPC_VERHALTEN[a].SpawnGewicht;
         float r = (float)ctx.Rng.NextDouble() * summe;
-        for (int a = erste; a < erste + 3; a++)
+        for (int a = 0; a < NPC_ARTEN; a++)
         {
             r -= NPC_VERHALTEN[a].SpawnGewicht;
             if (r < 0) return (byte)a;
         }
-        return (byte)(erste + 2);
-    }
-
-    private static byte KategorieFuerArt(byte art) =>
-        art <= (byte)NpcArt.Tiger ? (byte)NpcKategorie.Tiere
-        : art <= (byte)NpcArt.Raeuber ? (byte)NpcKategorie.Menschen
-        : (byte)NpcKategorie.Fabelwesen;
-
-    private static ushort HpFuerArt(byte art)
-    {
-        if (art <= (byte)NpcArt.Tiger)   return TIERE_HP[art - (byte)NpcArt.Hase];
-        if (art <= (byte)NpcArt.Raeuber) return MENSCHEN_HP[art - (byte)NpcArt.Wanderer];
-        return FABELWESEN_HP[art - (byte)NpcArt.Fuchsgeist];
+        return (byte)(NPC_ARTEN - 1);
     }
 
     // ---------------------------------------------------------------- NpcTick (1 s)
@@ -958,6 +875,13 @@ public static partial class Module
     public static void NpcTick(ReducerContext ctx, NpcTickTimer timer)
     {
         var uhr = UhrLesen(ctx);
+        // Sicherheitsnetz: SimulationPausieren entfernt den Timer schon; ein noch ausstehender
+        // Aufruf oder eine wieder aufgetauchte Timer-Zeile ändert nichts an der Spielzeit.
+        if (uhr.Pausiert)
+        {
+            NpcTimerEntfernen(ctx);
+            return;
+        }
         uhr.Tick++;
         uhr.ZeitUs += SIM_TICK_US;
         ctx.Db.SimUhr.Id.Update(uhr);
@@ -971,26 +895,22 @@ public static partial class Module
         bool messen = tick % (30UL * Math.Max((byte)1, uhr.Faktor)) == 0;
         if (messen) Log.Info("NpcTick Start");
 
-        long heilTakt = ctx.Timestamp.MicrosecondsSinceUnixEpoch / (long)(OEKO_TICK_INTERVALL.TotalMilliseconds * 1000);
-        bool heilen = heilTakt != LETZTER_HEILTAKT;
-        LETZTER_HEILTAKT = heilTakt;
-
         if (tick % NACHWACHS_TAKT == 0) RessourcenNachwachsen(ctx, jetzt);
         if (tick % ERHOLUNG_TAKT == 0) BodenErholen(ctx, jetzt);
         int gesamt = 0;
         foreach (var map in ctx.Db.WorldMeta.Iter())
-            gesamt += KarteTicken(ctx, map.MapId, jetzt, tick, heilen);
+            gesamt += KarteTicken(ctx, map.MapId, jetzt, tick);
         if (messen) Log.Info($"NpcTick Ende: {gesamt} NPCs");
     }
 
-    private static int KarteTicken(ReducerContext ctx, uint mapId, long jetzt, ulong tick, bool heilen)
+    private static int KarteTicken(ReducerContext ctx, uint mapId, long jetzt, ulong tick)
     {
         var k = KarteLaden(ctx, mapId, jetzt);
         if (k == null) return 0;
         for (int i = 0; i < k.Npcs.Length; i++)
             if (!k.Tot[i]) NpcHandeln(ctx, k, i, jetzt);
         VerhaltenZaehlen(k, jetzt);
-        OekoKarte(ctx, k, jetzt, tick, heilen);
+        OekoKarte(ctx, k, jetzt, tick);
         ZustandSpeichern(ctx, k);
         TerrainAenderungenSpeichern(ctx, k);
         EinblickeSchreiben(ctx, k, jetzt);
@@ -1001,7 +921,7 @@ public static partial class Module
 
     // Ein Entscheidungsschritt pro NPC und Tick, in fester Priorität:
     // Bedrohung -> fliehen; hungrig + Beute -> jagen/angreifen; hungrig -> Kräuter fressen/suchen;
-    // Spieler annähern (Profil); sonst mit WanderChance wandern.
+    // sonst mit WanderChance wandern.
     private static void NpcHandeln(ReducerContext ctx, KartenZustand k, int i, long jetzt)
     {
         var p = NPC_VERHALTEN[k.Npcs[i].Art];
@@ -1010,7 +930,7 @@ public static partial class Module
 
         // Alarm: die eigene Gruppe (oder der NPC selbst) wurde angegriffen. Kämpfer (Schaden > 0)
         // stellen den Angreifer, alle anderen fliehen vor ihm - überstimmt die normale Flucht,
-        // so verteidigt z. B. ein Wolfsrudel ein Mitglied auch gegen einen Tiger.
+        // so verteidigt z. B. ein Wolfsrudel ein Mitglied gegen einen Spieler.
         var feind = AlarmZiel(k, i, jetzt);
         if (feind.Gefunden)
         {
@@ -1032,14 +952,6 @@ public static partial class Module
         {
             k.Aktionen[i] = (byte)Aktion.Flucht;
             Laufen(ctx, k, i, bedrohung.X, bedrohung.Y, weg: true, sprint: true, jetzt);
-            return;
-        }
-
-        if (FeindlicheSpielerAngreifen(ctx, k, i, jetzt)) { k.Aktionen[i] = (byte)Aktion.SpielerBekaempfen; return; }
-        if (SippenArbeit(ctx, k, i, jetzt, hungrig)) { k.Aktionen[i] = (byte)Aktion.Sippenarbeit; return; }
-        if (hungrig && k.Npcs[i].Art == (byte)NpcArt.Raeuber && RaeuberPluendern(ctx, k, i, jetzt, p.Wahrnehmungsradius + 4))
-        {
-            k.Aktionen[i] = (byte)Aktion.Pluendern;
             return;
         }
 
@@ -1071,7 +983,7 @@ public static partial class Module
                 k.Aktionen[i] = (byte)Aktion.FutterSuche;
                 // Gefressen wird nur auf der eigenen Kachel - also drauftreten. Ohne betreten
                 // blieben Pflanzenfresser neben dem Futter stehen und verhungerten (Langzeittest:
-                // Einsiedler/Kranich-Feen ausgestorben, 700 Hasen am Limit verhungernd neben vollem Wald).
+                // 700 Hasen am Limit verhungernd neben vollem Wald).
                 Laufen(ctx, k, i, fx, fy, weg: false, sprint: false, jetzt, betreten: true);
                 return;
             }
@@ -1100,18 +1012,6 @@ public static partial class Module
             {
                 k.Aktionen[i] = (byte)Aktion.Zusammenhalt;
                 Laufen(ctx, k, i, gruppe.MitteX, gruppe.MitteY, weg: false, sprint: false, jetzt);
-                return;
-            }
-        }
-
-        if (p.NaehertSichSpielern)
-        {
-            var spieler = NaechstesZiel(k, i, 0, true, p.Wahrnehmungsradius);
-            if (spieler.Gefunden)
-            {
-                k.Aktionen[i] = (byte)Aktion.SpielerAnnaehern;
-                Laufen(ctx, k, i, spieler.X, spieler.Y, weg: false, sprint: false, jetzt);
-                if (p.GreiftSpielerAn) ZielAngreifenWennNah(ctx, k, i, spieler, jetzt);
                 return;
             }
         }
@@ -1170,7 +1070,7 @@ public static partial class Module
     private static bool Abwandern(ReducerContext ctx, KartenZustand k, int i, in NpcVerhalten p, long jetzt)
     {
         var s = k.Npcs[i];
-        if (p.DichteMax <= 0 || s.Art >= NPC_ARTEN || k.Zustand[i].Aufgabe != 0) return false;
+        if (p.DichteMax <= 0 || s.Art >= NPC_ARTEN) return false;
         if (!Fortpflanzungsbereit(p, k.Zustand[i], jetzt) || FolgtGruender(k, i)) return false;
         if (!Gedraenge(k, i, p, out int mx, out int my)) return false;
 
@@ -1220,13 +1120,12 @@ public static partial class Module
         return true;
     }
 
-    // Läuft zum Streifzugziel in ZielX/ZielY (Aufgabe bleibt Keine), wählt bei Ankunft oder
-    // Blockade ein neues. Nur für Einzelgänger und Gruppengründer ohne Sippenaufgabe.
+    // Läuft zum Streifzugziel in ZielX/ZielY, wählt bei Ankunft oder Blockade ein neues. Nur für
+    // Einzelgänger und Gruppengründer.
     private static bool Streifzug(ReducerContext ctx, KartenZustand k, int i, long jetzt)
     {
         ref var z = ref k.Zustand[i];
         var n = k.Npcs[i];
-        if (z.Aufgabe != 0) return false;
         if (FolgtGruender(k, i)) return false; // Gründer führt: folgen
 
         bool zielGueltig = (z.ZielX != 0 || z.ZielY != 0) && Cheb(n.PosX, n.PosY, z.ZielX, z.ZielY) > 1;
@@ -1378,7 +1277,7 @@ public static partial class Module
     // die am Rand der Wahrnehmung pendelt, ewig frisch (so verhungerten im ersten Langzeittest
     // alle Raubtiere). So können Jagden gelingen (Beute erschöpft zuerst) oder scheitern.
     // betreten: auf die Zielkachel selbst treten (Futter liegt auf der Kachel) statt davor stehen
-    // zu bleiben (Beute, Gebäude, Spieler).
+    // zu bleiben (Beute, Spieler).
     private static void Laufen(ReducerContext ctx, KartenZustand k, int i, int zx, int zy, bool weg, bool sprint, long jetzt,
         bool betreten = false)
     {
@@ -1607,7 +1506,7 @@ public static partial class Module
         t.KraeuterMenge--;
         KraeuterAendern(k, idx, t.KraeuterMenge);
         // Überweidung: kahlgefressene Ebene wird Strand (dort wächst nichts). Wald nicht - die Bäume
-        // bleiben stehen, Wald wird erst Ebene, wenn sein Holz abgeerntet ist (Ernten, Sippen.cs).
+        // bleiben stehen.
         if (t.KraeuterMenge == 0 && t.BiomTyp == (byte)Biom.Ebene && ctx.Db.Schonung.TileId.Find(tileId) == null)
         {
             t.BiomTyp = (byte)Biom.Strand;
@@ -1704,7 +1603,7 @@ public static partial class Module
 
     // ---------------------------------------------------------------- Ökologie (im NpcTick, eigene Takte)
 
-    private static void OekoKarte(ReducerContext ctx, KartenZustand k, long jetzt, ulong tick, bool heilen)
+    private static void OekoKarte(ReducerContext ctx, KartenZustand k, long jetzt, ulong tick)
     {
         uint mapId = k.MapId;
         int n = k.Npcs.Length;
@@ -1731,13 +1630,10 @@ public static partial class Module
         }
 
         GruppenBilden(k, tick);
-        if (tick % SIPPEN_TAKT == 0) SippenOeko(ctx, k, jetzt);
-        if (heilen) SiedlungenHeilen(ctx, k);
 
         // Fortpflanzung: satt, erwachsen, Cooldown abgelaufen, Partner gleicher Art in der Nähe -
         // geprüft alle FORTPFLANZUNG_TAKT Ticks pro NPC. Keine Populationsgrenzen - begrenzt wird nur
-        // über Nahrung (Kräuter, Beute) und bei Sippen über die Siedlung. Nachwuchs entsteht auf
-        // Nachbarkacheln.
+        // über Nahrung (Kräuter, Beute) und die Dichtebremse. Nachwuchs entsteht auf Nachbarkacheln.
         for (int i = 0; i < n; i++)
         {
             if (k.Tot[i] || !ImTakt(k.Npcs[i].NpcId, tick, FORTPFLANZUNG_TAKT)) continue;
@@ -1766,24 +1662,21 @@ public static partial class Module
             }
             if (partner < 0) continue;
             vz.PaarungPartner[npc.Art]++;
-            if (!SiedlungErlaubtGeburt(k, i)) continue;
 
             // Nachwuchs erbt die Gruppe der Mutter; ist die Gruppe auf das Doppelte ihrer
             // Spawngröße angewachsen, gründet der Nachwuchs eine eigene (Gruppe spaltet sich).
-            // Sippen spalten sich nicht über Nachwuchs, sondern über ihre Siedlung (Abspalten).
             ulong gid = k.Zustand[i].GruppeId;
-            ulong sippe = npc.SippeId;
-            bool abspalten = sippe == 0 && gid != 0 && k.Gruppen.TryGetValue(gid, out var gr) && gr.Anzahl >= p.GruppeMax * 2;
+            bool abspalten = gid != 0 && k.Gruppen.TryGetValue(gid, out var gr) && gr.Anzahl >= p.GruppeMax * 2;
             ulong neueGruppe = 0;
             for (int w = 0; w < p.Wurfgroesse; w++)
             {
                 if (!ZufaelligerSchritt(ctx, k.Biome, k.Belegt, npc.PosX, npc.PosY, out short kx, out short ky)) break; // kein freies Nachbarfeld: kein (weiteres) Junges
                 Belegen(k.Belegt, kx, ky);
                 if (abspalten && neueGruppe == 0)
-                    neueGruppe = NpcEinfuegen(ctx, mapId, npc.Kategorie, npc.Art, kx, ky, jetzt, verteilt: false, gruendetGruppe: true).NpcId;
+                    neueGruppe = NpcEinfuegen(ctx, mapId, npc.Art, kx, ky, jetzt, verteilt: false, gruendetGruppe: true).NpcId;
                 else
-                    NpcEinfuegen(ctx, mapId, npc.Kategorie, npc.Art, kx, ky, jetzt, verteilt: false,
-                        gruppeId: abspalten ? neueGruppe : gid, sippeId: sippe);
+                    NpcEinfuegen(ctx, mapId, npc.Art, kx, ky, jetzt, verteilt: false,
+                        gruppeId: abspalten ? neueGruppe : gid);
                 if (!abspalten && gid != 0 && k.Gruppen.TryGetValue(gid, out var gw)) gw.Anzahl++;
                 k.ArtAnzahl[npc.Art]++;
                 k.Lebend++;
@@ -1797,11 +1690,11 @@ public static partial class Module
         }
     }
 
-    // Gruppenbildung: Herdentiere (GruppeMax > 1, keine Sippe) ohne Gruppe oder in einer Gruppe
+    // Gruppenbildung: Herdentiere (GruppeMax > 1) ohne Gruppe oder in einer Gruppe
     // unter GruppeMin schließen sich der größten Gruppe ihrer Art in Sichtweite an, die noch unter
     // GruppeMax liegt; zwei Einzelgänger gründen zusammen eine. So werden aus versprengten
     // Überlebenden und einzeln (Editor) gesetzten Tieren wieder Rudel/Herden - mit Zusammenhalt,
-    // gemeinsamem Alarm und geteilter Beute. Sippen (Wanderer) haben ihre eigene Logik.
+    // gemeinsamem Alarm und geteilter Beute.
     private static void GruppenBilden(KartenZustand k, ulong tick)
     {
         var v = Verhalten(k.MapId);
@@ -1809,7 +1702,7 @@ public static partial class Module
         {
             if (k.Tot[i] || !ImTakt(k.Npcs[i].NpcId, tick, GRUPPEN_TAKT)) continue;
             var n = k.Npcs[i];
-            if (n.Art >= NPC_ARTEN || n.SippeId != 0) continue;
+            if (n.Art >= NPC_ARTEN) continue;
             var p = NPC_VERHALTEN[n.Art];
             if (p.GruppeMax <= 1) continue;
             int eigene = GruppenGroesse(k, i);
@@ -1821,7 +1714,7 @@ public static partial class Module
             {
                 if (j == i || k.Tot[j]) continue;
                 var o = k.Npcs[j];
-                if (o.Art != n.Art || o.SippeId != 0) continue;
+                if (o.Art != n.Art) continue;
                 if (eigeneGid != 0 && k.Zustand[j].GruppeId == eigeneGid) continue;
                 int d = Cheb(o.PosX, o.PosY, n.PosX, n.PosY);
                 if (d > p.Wahrnehmungsradius) continue;
@@ -1948,9 +1841,6 @@ public static partial class Module
             Math.Abs(p.PosY - n.PosY) > NPC_ANGRIFF_REICHWEITE)
             return;
 
-        if (n.SippeId != 0 && ctx.Db.Sippe.SippeId.Find(n.SippeId) != null)
-            RufAendern(ctx, p.PlayerId, n.SippeId, RUF_ANGRIFF);
-
         int neuesHp = n.Hp - NPC_ANGRIFF_SCHADEN;
         if (neuesHp <= 0)
         {
@@ -1976,45 +1866,43 @@ public static partial class Module
     }
 
     [SpacetimeDB.Reducer]
-    public static void NpcErstellen(ReducerContext ctx, uint mapId, byte kategorie, byte art, short x, short y)
+    public static void NpcErstellen(ReducerContext ctx, uint mapId, byte art, short x, short y)
     {
         if (!EditorAuthorized(ctx)) return;
         if (ctx.Db.WorldMeta.MapId.Find(mapId) == null) return;
         if (x < 0 || x >= WELT_BREITE || y < 0 || y >= WELT_HOEHE) return;
-        if (kategorie > (byte)NpcKategorie.Fabelwesen || art > (byte)NpcArt.Berggeist) return;
+        if (art >= NPC_ARTEN) return;
 
         // verteilt: zufälliges Alter/Hunger wie beim Kartenspawn - sonst altern Editor-Tiere im
         // Gleichschritt und sterben alle in derselben Minute (Insel-Versuch).
-        NpcEinfuegen(ctx, mapId, kategorie, art, x, y, SimJetzt(ctx), verteilt: true);
+        NpcEinfuegen(ctx, mapId, art, x, y, SimJetzt(ctx), verteilt: true);
     }
 
-    // Editor: anzahl NPCs einer Art um (x, y) - Herdenarten (GruppeMax > 1) als eine Gruppe
-    // (Wanderer als neue Sippe), Einzelgänger-Arten nebeneinander ohne Gruppe.
+    // Editor: anzahl NPCs einer Art um (x, y) - Herdenarten (GruppeMax > 1) als eine Gruppe,
+    // Einzelgänger-Arten nebeneinander ohne Gruppe.
     [SpacetimeDB.Reducer]
     public static void NpcGruppeErstellen(ReducerContext ctx, uint mapId, byte art, short x, short y, byte anzahl)
     {
         if (!EditorAuthorized(ctx)) return;
         if (ctx.Db.WorldMeta.MapId.Find(mapId) == null) return;
         if (x < 0 || x >= WELT_BREITE || y < 0 || y >= WELT_HOEHE) return;
-        if (art > (byte)NpcArt.Berggeist) return;
+        if (art >= NPC_ARTEN) return;
         int n = Math.Clamp((int)anzahl, 1, 12);
 
         long jetzt = SimJetzt(ctx);
         var biome = BiomKarte(ctx, mapId);
         var belegt = BelegungLaden(ctx, mapId);
         Belegen(belegt, x, y); // der erste steht, wo geklickt wurde
-        byte kategorie = KategorieFuerArt(art);
         bool gruppe = n > 1 && NPC_VERHALTEN[art].GruppeMax > 1;
-        ulong sippeId = gruppe && art == (byte)NpcArt.Wanderer ? SippeAnlegen(ctx, mapId).SippeId : 0;
-        var erster = NpcEinfuegen(ctx, mapId, kategorie, art, x, y, jetzt, verteilt: true, gruendetGruppe: gruppe, sippeId: sippeId);
+        var erster = NpcEinfuegen(ctx, mapId, art, x, y, jetzt, verteilt: true, gruendetGruppe: gruppe);
         int gesetzt = 1;
         short px = x, py = y;
         for (; gesetzt < n; gesetzt++)
         {
             if (!ZufaelligerSchritt(ctx, biome, belegt, px, py, out short mx, out short my)) break;
             Belegen(belegt, mx, my);
-            NpcEinfuegen(ctx, mapId, kategorie, art, mx, my, jetzt, verteilt: true,
-                gruppeId: gruppe ? erster.NpcId : 0, sippeId: sippeId);
+            NpcEinfuegen(ctx, mapId, art, mx, my, jetzt, verteilt: true,
+                gruppeId: gruppe ? erster.NpcId : 0);
             px = mx; py = my;
         }
         Log.Info($"Karte {mapId}: Editor setzt {gesetzt}x {(NpcArt)art} bei ({x}, {y}){(gruppe ? $" als Gruppe #{erster.NpcId}" : "")}.");
@@ -2057,7 +1945,7 @@ public static partial class Module
             int x = ctx.Rng.Next(WELT_BREITE), y = ctx.Rng.Next(WELT_HOEHE);
             if (!IstBegehbar(ctx, mapId, x, y)) continue;
             byte art = (byte)ctx.Rng.Next(NPC_ARTEN);
-            NpcEinfuegen(ctx, mapId, KategorieFuerArt(art), art, (short)x, (short)y, jetzt, verteilt: true,
+            NpcEinfuegen(ctx, mapId, art, (short)x, (short)y, jetzt, verteilt: true,
                 gruendetGruppe: NPC_VERHALTEN[art].GruppeMax > 1);
             gesetzt++;
         }

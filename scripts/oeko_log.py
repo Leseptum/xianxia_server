@@ -12,7 +12,7 @@ Optionen:
   --seit ISO       erst ab diesem Zeitpunkt (UTC, z. B. 2026-11-27T12:00)
   --ereignisse     zusätzlich alle seltenen Ereignisse einzeln auflisten
   --verhalten      Verhaltenstabelle je Art (aus "Verhalten Karte"-Zeilen, ab 2026-11-28)
-  --art A,B        nur diese Arten in der Verhaltenstabelle (z. B. Wolf,Tiger)
+  --art A,B        nur diese Arten in der Verhaltenstabelle (z. B. Hase,Wolf)
 
 Spalten der Verhaltenstabelle (Mittel über das Fenster):
   ø        mittlere Anzahl lebender NPCs der Art
@@ -43,12 +43,14 @@ import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 
+# Seit dem 07.12.2026 gibt es nur noch Hase (0) und Wolf (1); die übrigen Namen bleiben für ältere
+# Logs (Bestandslisten mit 9 Einträgen). Die Zeitleiste zeigt nur Arten, die im Fenster vorkommen.
 ARTEN = ["Hase", "Wolf", "Tiger", "Wanderer", "Einsiedler", "Räuber", "Fuchsgeist", "Kranich-Fee", "Berggeist"]
 KURZ = ["Hase", "Wolf", "Tigr", "Wand", "Eins", "Räub", "Fuch", "Kran", "Berg"]
 
 OEKO = re.compile(
     r"Oeko Karte (\d+): (\d+) NPCs \[([\d,]*)\], \+(\d+) geboren, -(\d+) verhungert, -(\d+) Alter, "
-    r"(\d+) gerissen(?:, (\d+) durch Spieler)? seit letztem Log, (\d+) Siedlungen, (\d+) Gebäude")
+    r"(\d+) gerissen(?:, (\d+) durch Spieler)? seit letztem Log(?:, (\d+) Siedlungen, (\d+) Gebäude)?")
 VERHALTEN = re.compile(r"Verhalten Karte (\d+) \((\d+) Ticks\): (.*)")
 ART_EINTRAG = re.compile(r"^(\w+) ø(\d+) hungrig (\d+)% leer (\d+)% \[([^\]]*)\]"
                          r"(?: jagd (\d+) sprint (\d+)%(?: erholt (\d+)% erschöpft (\d+)%)? abstand ([\d.]+)>([\d.]+) dran (\d+))?(?: risse (\d+))?")
@@ -141,7 +143,7 @@ def main(argv):
                 "lebend": int(m.group(2)), "bestand": bestand,
                 "geboren": int(m.group(4)), "verhungert": int(m.group(5)), "alter": int(m.group(6)),
                 "gerissen": int(m.group(7)), "spieler": int(m.group(8) or 0),
-                "alt": m.group(8) is None, "siedlungen": int(m.group(9)), "gebaeude": int(m.group(10)),
+                "alt": m.group(8) is None, "siedlungen": int(m.group(9) or 0), "gebaeude": int(m.group(10) or 0),
             }))
             continue
         m = VERHALTEN.search(msg)
@@ -184,21 +186,28 @@ def zeitleiste(reihe, stunden):
     eimer = defaultdict(list)
     for ts, d in reihe:
         eimer[ts // fenster].append(d)
+    # Spalten nur für Arten, die im Zeitraum vorkommen (mindestens Hase/Wolf); Siedlungen/Gebäude
+    # nur, wenn es welche gab (Logs vor dem 07.12.2026).
+    arten = 2
+    for _, d in reihe:
+        for i, v in enumerate(d["bestand"][:len(ARTEN)]):
+            if v:
+                arten = max(arten, i + 1)
+    sdl = any(d["siedlungen"] or d["gebaeude"] for _, d in reihe)
+    voll = lambda bestand: (bestand + [0] * arten)[:arten]
     print(f"Bestand = Stand am Ende des Fensters, Geburten/Tode = Summe im Fenster")
-    print(f"{'Zeit (UTC)':16} " + " ".join(f"{n:>5}" for n in KURZ)
-          + "   +geb  -hung  -alt  riss  spiel  Sdl  Geb")
+    print(f"{'Zeit (UTC)':16} " + " ".join(f"{n:>5}" for n in KURZ[:arten])
+          + "   +geb  -hung  -alt  riss  spiel" + ("  Sdl  Geb" if sdl else ""))
     erste_ts, erste = reihe[0]
-    print(f"{iso(erste_ts):16} " + " ".join(f"{v:>5}" for v in (erste["bestand"] + [0] * len(ARTEN))[:len(ARTEN)])
-          + "  (erste Zeile)")
+    print(f"{iso(erste_ts):16} " + " ".join(f"{v:>5}" for v in voll(erste["bestand"])) + "  (erste Zeile)")
     for b in sorted(eimer):
         ds = eimer[b]
         last = ds[-1]
-        bestand = last["bestand"] + [0] * (len(ARTEN) - len(last["bestand"]))
         summe = lambda f: sum(d[f] for d in ds)
         alt = "  (alt: nur 5-s-Stichproben)" if all(d["alt"] for d in ds) else ""
-        print(f"{iso(b * fenster):16} " + " ".join(f"{v:>5}" for v in bestand[:len(ARTEN)])
+        print(f"{iso(b * fenster):16} " + " ".join(f"{v:>5}" for v in voll(last["bestand"]))
               + f"  {summe('geboren'):>5} {summe('verhungert'):>6} {summe('alter'):>5} {summe('gerissen'):>5}"
-              f" {summe('spieler'):>6} {last['siedlungen']:>4} {last['gebaeude']:>4}{alt}")
+              f" {summe('spieler'):>6}" + (f" {last['siedlungen']:>4} {last['gebaeude']:>4}" if sdl else "") + alt)
 
 
 def verhaltenstabelle(zeilen, stunden, arten_filter):

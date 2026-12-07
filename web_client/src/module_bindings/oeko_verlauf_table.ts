@@ -20,6 +20,4 @@ export default __t.row({
   altersschwach: __t.array(__t.i32()),
   gerissen: __t.array(__t.i32()),
   durchSpieler: __t.array(__t.i32()).name("durch_spieler"),
-  siedlungen: __t.i32(),
-  gebaeude: __t.i32(),
 });

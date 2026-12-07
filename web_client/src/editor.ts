@@ -8,18 +8,33 @@ import type {
 } from "./module_bindings/types";
 import { connect } from "./connection";
 import { sha256Hex } from "./sha256";
-import { loadWorld, biomColorCss, BIOM, type WorldGrid, type Tile } from "./world";
-import { NPC_ART_NAMES, NPC_KATEGORIE_NAMEN, NPC_KATEGORIE_ARTEN } from "./npc";
+import { loadWorld, biomColorCss, biomRgb, BIOM, type WorldGrid, type Tile } from "./world";
+import {
+  karteGenerieren,
+  STANDARD_PARAMETER,
+  KARTE_BREITE,
+  KARTE_HOEHE,
+  type KartenErgebnis,
+  type KartenParameter,
+} from "./kartengenerator";
+import {
+  biomAnteile,
+  gerundet,
+  gleicheParameter,
+  parameterBereinigen,
+  vorschauPixel,
+  type VorschauModus,
+} from "./kartenVorschau";
+import { NPC_ART_NAMES } from "./npc";
 import {
   NPC_ART_FARBEN,
-  NPC_FORMEN,
+  NPC_FORM,
   SPIELER_FARBE,
   SPIELER_FORM,
   kontrast,
   npcFarbe,
   type Form,
   AKTION_NAMEN,
-  AUFGABE_NAMEN,
   AUSDAUER_NAMEN,
   ERNAEHRUNG_NAMEN,
   artenAusMaske,
@@ -38,10 +53,9 @@ const BIOM_NAMES: Record<number, string> = {
   [BIOM.WALD]: "Wald",
   [BIOM.BERG]: "Berg",
   [BIOM.SCHNEE]: "Schnee",
+  [BIOM.WUESTE]: "Wüste",
+  [BIOM.SUMPF]: "Sumpf",
 };
-
-// GebaeudeTyp (Sippen.cs): Hütte, Lager, Feld.
-const GEBAEUDE_FARBEN = ["#7a4a24", "#9a8a6a", "#d8c24a"];
 
 type Tool = "info" | "terrain" | "npc" | "player";
 const TOOLS: Tool[] = ["info", "terrain", "npc", "player"];
@@ -50,7 +64,7 @@ let connection: DbConnection | null = null;
 
 let scale = 4; // pixel/Kachel, per Zoom verstellbar (siehe setScale)
 const brush: Tile = { biom: BIOM.EBENE, kraeuter: 0, spiritStones: 0, holz: 0, erz: 0 };
-let npcBrush = { kategorie: 0, art: 0 };
+let npcBrush = { art: 0 };
 
 let currentMapId: number | null = null;
 let currentTool: Tool = "info";
@@ -147,24 +161,20 @@ function clamp255(v: number): number {
 
 function buildNpcPalette(): void {
   const palette = document.getElementById("npc-palette")!;
-  for (let kategorie = 0; kategorie < NPC_KATEGORIE_NAMEN.length; kategorie++) {
-    const [erste, letzte] = NPC_KATEGORIE_ARTEN[kategorie];
-    for (let art = erste; art <= letzte; art++) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "npc-swatch";
-      button.textContent = NPC_ART_NAMES[art];
-      button.style.background = NPC_ART_FARBEN[art];
-      button.style.color = kontrast(NPC_ART_FARBEN[art]);
-      button.title = `${NPC_KATEGORIE_NAMEN[kategorie]} (${FORM_NAMEN[NPC_FORMEN[kategorie]]})`;
-      if (kategorie === npcBrush.kategorie && art === npcBrush.art) button.classList.add("selected");
-      button.addEventListener("click", () => {
-        npcBrush = { kategorie, art };
-        for (const el of Array.from(palette.children)) el.classList.remove("selected");
-        button.classList.add("selected");
-      });
-      palette.appendChild(button);
-    }
+  for (let art = 0; art < NPC_ART_NAMES.length; art++) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "npc-swatch";
+    button.textContent = NPC_ART_NAMES[art];
+    button.style.background = NPC_ART_FARBEN[art];
+    button.style.color = kontrast(NPC_ART_FARBEN[art]);
+    if (art === npcBrush.art) button.classList.add("selected");
+    button.addEventListener("click", () => {
+      npcBrush = { art };
+      for (const el of Array.from(palette.children)) el.classList.remove("selected");
+      button.classList.add("selected");
+    });
+    palette.appendChild(button);
   }
 }
 
@@ -190,17 +200,25 @@ function bindToolTabs(): void {
 
 // ---- Karten-Auswahl/-Erstellung ----
 
+function standardMapId(): number | null {
+  return connection!.db.standardMap.Id.find(0)?.mapId ?? null;
+}
+
 function refreshMapList(): void {
   const select = document.getElementById("map-select") as HTMLSelectElement;
   select.innerHTML = "";
+  const standard = standardMapId();
   const maps = Array.from(connection!.db.worldMeta.iter()).sort((a, b) => a.mapId - b.mapId);
   for (const m of maps) {
     const opt = document.createElement("option");
     opt.value = String(m.mapId);
-    opt.textContent = `${m.name} (#${m.mapId})`;
+    opt.textContent = `${m.name} (#${m.mapId})${m.mapId === standard ? " – Standard" : ""}`;
     select.appendChild(opt);
   }
   if (currentMapId !== null) select.value = String(currentMapId);
+  const loeschen = document.getElementById("delete-map-button") as HTMLButtonElement;
+  loeschen.disabled = currentMapId === null || currentMapId === standard;
+  loeschen.title = currentMapId === standard ? "Die Standardkarte kann nicht gelöscht werden." : "";
 }
 
 function subscribeMapList(): Promise<void> {
@@ -209,10 +227,11 @@ function subscribeMapList(): Promise<void> {
       .subscriptionBuilder()
       .onApplied(() => {
         refreshMapList();
+        refreshSimulation();
         resolve();
       })
       .onError((ctx) => reject(ctx.event ?? new Error("Subscription auf world_meta fehlgeschlagen")))
-      .subscribe([tables.worldMeta, tables.npcProfil, tables.npcEinblick]);
+      .subscribe([tables.worldMeta, tables.standardMap, tables.npcProfil, tables.npcEinblick, tables.simUhr]);
   });
 }
 
@@ -233,9 +252,6 @@ function subscribeEntities(mapId: number): Promise<void> {
       .subscribe([
         tables.npc.where((row) => row.mapId.eq(mapId)),
         tables.player.where((row) => row.mapId.eq(mapId)),
-        tables.sippe.where((row) => row.mapId.eq(mapId)),
-        tables.siedlung.where((row) => row.mapId.eq(mapId)),
-        tables.gebaeude.where((row) => row.mapId.eq(mapId)),
         tables.oekoVerlauf.where((row) => row.mapId.eq(mapId)),
       ]);
   });
@@ -268,6 +284,20 @@ async function selectMap(mapId: number): Promise<void> {
   render();
 }
 
+/** Die aktuelle Karte wurde (von diesem oder einem anderen Editor) gelöscht -> Standardkarte zeigen. */
+function karteVerschwunden(mapId: number): void {
+  refreshMapList();
+  if (mapId !== currentMapId) return;
+  const ziel = standardMapId() ?? Array.from(connection!.db.worldMeta.iter())[0]?.mapId ?? null;
+  if (ziel !== null) selectMap(ziel);
+  else {
+    currentMapId = null;
+    worldGrid = null;
+    setStatus("Keine Karte vorhanden.");
+    render();
+  }
+}
+
 function bindMapControls(): void {
   document.getElementById("map-select")!.addEventListener("change", (e) => {
     const mapId = Number((e.target as HTMLSelectElement).value);
@@ -279,34 +309,260 @@ function bindMapControls(): void {
     try {
       await connection!.reducers.karteAlsStandardSetzen({ mapId: currentMapId });
       setStatus(`Karte #${currentMapId} ist jetzt Standard für neue Registrierungen.`);
+      refreshMapList();
       clearError();
     } catch (exc) {
       reportError(exc);
     }
   });
 
+  document.getElementById("delete-map-button")!.addEventListener("click", async () => {
+    if (currentMapId === null) return;
+    const mapId = currentMapId;
+    const meta = connection!.db.worldMeta.MapId.find(mapId);
+    const name = meta ? `"${meta.name}" (#${mapId})` : `#${mapId}`;
+    const ok = window.confirm(
+      `Karte ${name} endgültig löschen?\n\nGelände und alle NPCs dieser Karte werden ` +
+        `entfernt. Spieler auf der Karte werden auf die Standardkarte versetzt.`
+    );
+    if (!ok) return;
+    const button = document.getElementById("delete-map-button") as HTMLButtonElement;
+    button.disabled = true;
+    setStatus(`Lösche Karte ${name}...`);
+    try {
+      await connection!.reducers.karteLoeschen({ mapId });
+      setStatus(`Karte ${name} gelöscht.`);
+      clearError();
+      karteVerschwunden(mapId);
+    } catch (exc) {
+      reportError(exc);
+      refreshMapList();
+    }
+  });
+
+  bindKartenVorschau();
+}
+
+// ---- Simulation: Pause und Zeitraffer (SimUhr, global für alle Karten) ----
+
+const ZEITRAFFER_MAX = 20; // wie ZEITRAFFER_MAX in Npcs.cs
+
+function refreshSimulation(): void {
+  const uhr = connection?.db.simUhr.Id.find(0);
+  const status = document.getElementById("sim-status")!;
+  const knopf = document.getElementById("sim-pause-button") as HTMLButtonElement;
+  const faktor = document.getElementById("sim-faktor") as HTMLSelectElement;
+  if (!uhr) {
+    status.textContent = "Spieluhr noch nicht angelegt.";
+    knopf.disabled = true;
+    faktor.disabled = true;
+    return;
+  }
+  const tick = Number(uhr.tick).toLocaleString("de-DE");
+  status.textContent = uhr.pausiert
+    ? `Pausiert bei Tick ${tick} – NPCs stehen, Spielzeit ruht (alle Karten).`
+    : `Läuft – Tick ${tick}, ${uhr.faktor} Ticks pro Sekunde.`;
+  knopf.disabled = false;
+  knopf.textContent = uhr.pausiert ? "Fortsetzen" : "Pausieren";
+  knopf.classList.toggle("pausiert", uhr.pausiert);
+  faktor.disabled = false;
+  // Nicht während der Auswahl überschreiben (Liste ist offen = Fokus).
+  if (document.activeElement !== faktor) faktor.value = String(uhr.faktor);
+}
+
+function bindSimulationControls(): void {
+  const faktor = document.getElementById("sim-faktor") as HTMLSelectElement;
+  for (let f = 1; f <= ZEITRAFFER_MAX; f++) {
+    const opt = document.createElement("option");
+    opt.value = String(f);
+    opt.textContent = f === 1 ? "1× (Echtzeit)" : `${f}×`;
+    faktor.appendChild(opt);
+  }
+  faktor.addEventListener("change", async () => {
+    try {
+      await connection!.reducers.zeitrafferSetzen({ faktor: Number(faktor.value) });
+      clearError();
+    } catch (exc) {
+      reportError(exc);
+    }
+    faktor.blur();
+    refreshSimulation();
+  });
+
+  const knopf = document.getElementById("sim-pause-button") as HTMLButtonElement;
+  knopf.addEventListener("click", async () => {
+    const uhr = connection!.db.simUhr.Id.find(0);
+    if (!uhr) return;
+    knopf.disabled = true;
+    try {
+      await connection!.reducers.simulationPausieren({ pausiert: !uhr.pausiert });
+      clearError();
+    } catch (exc) {
+      reportError(exc);
+    }
+    refreshSimulation();
+  });
+}
+
+// ---- Neue Karte: Vorschau im Browser, Speichern schickt die Kacheln ----
+
+const KG_REGLER: Array<{ key: Exclude<keyof KartenParameter, "seed">; stellen: number }> = [
+  { key: "wasserAnteil", stellen: 2 },
+  { key: "skala", stellen: 3 },
+  { key: "oktaven", stellen: 0 },
+  { key: "persistenz", stellen: 2 },
+  { key: "inselFalloff", stellen: 2 },
+  { key: "feuchtigkeit", stellen: 2 },
+  { key: "fluesse", stellen: 0 },
+];
+
+let vorschau: { parameter: KartenParameter; ergebnis: KartenErgebnis; ms: number } | null = null;
+let vorschauModus: VorschauModus = "biome";
+let vorschauTimer: number | null = null;
+
+function kgInput(key: keyof KartenParameter): HTMLInputElement {
+  return document.getElementById(`kg-${key}`) as HTMLInputElement;
+}
+
+function formularParameter(): KartenParameter {
+  const roh: Partial<Record<keyof KartenParameter, number>> = { seed: Number(kgInput("seed").value) };
+  for (const { key } of KG_REGLER) roh[key] = Number(kgInput(key).value);
+  return parameterBereinigen(roh);
+}
+
+function formularSetzen(p: KartenParameter): void {
+  kgInput("seed").value = String(p.seed);
+  for (const { key, stellen } of KG_REGLER) kgInput(key).value = String(gerundet(p[key], stellen));
+  reglerAnzeigen();
+}
+
+function reglerAnzeigen(): void {
+  for (const { key, stellen } of KG_REGLER) {
+    const out = document.querySelector<HTMLOutputElement>(`output[for="kg-${key}"]`);
+    if (out) out.textContent = Number(kgInput(key).value).toFixed(stellen);
+  }
+}
+
+/** Generiert (falls nötig) die Vorschau zu den aktuellen Reglerwerten. */
+function vorschauAktuell(): NonNullable<typeof vorschau> {
+  const parameter = formularParameter();
+  if (!vorschau || !gleicheParameter(vorschau.parameter, parameter)) {
+    const t0 = performance.now();
+    const ergebnis = karteGenerieren(parameter, KARTE_BREITE, KARTE_HOEHE);
+    vorschau = { parameter, ergebnis, ms: performance.now() - t0 };
+  }
+  return vorschau;
+}
+
+function vorschauZeichnen(): void {
+  const v = vorschauAktuell();
+  const { breite, hoehe, kacheln } = v.ergebnis;
+  const leinwand = document.getElementById("vorschau-canvas") as HTMLCanvasElement;
+  leinwand.width = breite;
+  leinwand.height = hoehe;
+  const bild = new ImageData(breite, hoehe);
+  bild.data.set(vorschauPixel(kacheln, breite, hoehe, vorschauModus, biomRgb));
+  leinwand.getContext("2d")!.putImageData(bild, 0, 0);
+
+  const anteile = biomAnteile(kacheln);
+  const teile = anteile
+    .map((a, biom) => ({ a, biom }))
+    .filter(({ a }) => a > 0)
+    .map(({ a, biom }) => `${BIOM_NAMES[biom] ?? biom} ${(a * 100).toFixed(1)} %`);
+  document.getElementById("vorschau-info")!.textContent = `${teile.join(", ")} – generiert in ${v.ms.toFixed(0)} ms`;
+}
+
+/** Regler ziehen erzeugt viele input-Events: höchstens eine Generierung pro 120 ms. */
+function vorschauPlanen(): void {
+  reglerAnzeigen();
+  if (vorschauTimer !== null) return;
+  vorschauTimer = window.setTimeout(() => {
+    vorschauTimer = null;
+    vorschauZeichnen();
+  }, 120);
+}
+
+function bindKartenVorschau(): void {
+  formularSetzen(STANDARD_PARAMETER);
+  const form = document.getElementById("new-map-form") as HTMLDetailsElement;
+  form.addEventListener("toggle", () => {
+    if (form.open) vorschauZeichnen();
+  });
+  kgInput("seed").addEventListener("input", vorschauPlanen);
+  for (const { key } of KG_REGLER) kgInput(key).addEventListener("input", vorschauPlanen);
+  for (const radio of Array.from(document.querySelectorAll<HTMLInputElement>('input[name="vorschau-modus"]'))) {
+    radio.addEventListener("change", () => {
+      if (!radio.checked) return;
+      vorschauModus = radio.value as VorschauModus;
+      vorschauZeichnen();
+    });
+  }
+  document.getElementById("kg-wuerfeln")!.addEventListener("click", () => {
+    kgInput("seed").value = String(Math.floor(Math.random() * 2_000_000_000));
+    vorschauZeichnen();
+  });
+  document.getElementById("kg-standard")!.addEventListener("click", () => {
+    formularSetzen({ ...STANDARD_PARAMETER, seed: formularParameter().seed });
+    vorschauZeichnen();
+  });
+  document.getElementById("kg-von-karte")!.addEventListener("click", () => {
+    const meta = currentMapId === null ? undefined : connection!.db.worldMeta.MapId.find(currentMapId);
+    if (!meta) return;
+    if (meta.generatorVersion < 2) {
+      showError(`Karte #${meta.mapId} stammt vom alten Generator - ihre Werte ergeben hier eine andere Karte.`);
+    } else clearError();
+    formularSetzen(
+      parameterBereinigen({
+        seed: meta.seed,
+        wasserAnteil: meta.wasserAnteil,
+        skala: meta.skala,
+        oktaven: meta.oktaven,
+        persistenz: meta.persistenz,
+        inselFalloff: meta.inselFalloff,
+        feuchtigkeit: meta.feuchtigkeit,
+        fluesse: meta.fluesse,
+      })
+    );
+    vorschauZeichnen();
+  });
+
   document.getElementById("create-map-button")!.addEventListener("click", async () => {
     const name = (document.getElementById("new-map-name") as HTMLInputElement).value.trim();
-    const seed = Number((document.getElementById("new-map-seed") as HTMLInputElement).value);
-    const wasserAnteil = Number((document.getElementById("new-map-wasser") as HTMLInputElement).value);
-    const skala = Number((document.getElementById("new-map-skala") as HTMLInputElement).value);
     if (!name) {
       showError("Name der neuen Karte darf nicht leer sein.");
       return;
     }
+    const { parameter, ergebnis } = vorschauAktuell();
+    vorschauZeichnen();
 
     const button = document.getElementById("create-map-button") as HTMLButtonElement;
     button.disabled = true;
-    setStatus(`Erstelle Karte "${name}"... (kann einige Sekunden dauern)`);
+    setStatus(`Speichere Karte "${name}"... (kann einige Sekunden dauern)`);
     try {
-      await connection!.reducers.karteErstellen({ name, seed, wasserAnteil, skala });
-      // Der Reducer-Call löst erst nach vollständiger Weltgenerierung auf (siehe Lib.cs) -
-      // die neue world_meta-Zeile ist an diesem Punkt bereits im lokalen Cache.
-      const created = Array.from(connection!.db.worldMeta.iter()).find((m) => m.name === name);
+      await connection!.reducers.karteSpeichern({
+        name,
+        parameter: {
+          seed: parameter.seed,
+          wasserAnteil: parameter.wasserAnteil,
+          skala: parameter.skala,
+          oktaven: parameter.oktaven,
+          persistenz: parameter.persistenz,
+          inselFalloff: parameter.inselFalloff,
+          feuchtigkeit: parameter.feuchtigkeit,
+          fluesse: parameter.fluesse,
+        },
+        kacheln: ergebnis.kacheln,
+      });
+      // Der Reducer-Call löst erst nach dem Anlegen auf - die neue world_meta-Zeile ist dann
+      // schon im Cache. Bei gleichem Namen die neueste.
+      const created = Array.from(connection!.db.worldMeta.iter())
+        .filter((m) => m.name === name)
+        .sort((a, b) => b.mapId - a.mapId)[0];
       if (created) await selectMap(created.mapId);
       clearError();
     } catch (exc) {
       reportError(exc);
+      setStatus("Speichern fehlgeschlagen.");
     } finally {
       button.disabled = false;
     }
@@ -363,6 +619,55 @@ function updateCanvasRand(): void {
   canvasWrap.scrollTop += dy;
 }
 
+// ---- Seitenleiste einklappen ----
+
+const PANEL_ZU_KEY = "editor.panelZu";
+
+/** Klappt die Seitenleiste ein/aus; der Kartenpunkt in der Mitte des Ausschnitts bleibt in der Mitte. */
+function setPanelZu(zu: boolean): void {
+  let mitte: { x: number; y: number } | null = null;
+  if (canvas && canvasWrap && worldGrid) {
+    mitte = {
+      x: (canvasWrap.scrollLeft + canvasWrap.clientWidth / 2 - canvas.offsetLeft) / scale - 0.5,
+      y: (canvasWrap.scrollTop + canvasWrap.clientHeight / 2 - canvas.offsetTop) / scale - 0.5,
+    };
+  }
+  document.getElementById("editor-screen")!.classList.toggle("panel-zu", zu);
+  const knopf = document.getElementById("panel-toggle")!;
+  knopf.textContent = zu ? "‹" : "›";
+  knopf.title = zu ? "Seitenleiste ausklappen (Taste S)" : "Seitenleiste einklappen (Taste S)";
+  knopf.setAttribute("aria-expanded", String(!zu));
+  try {
+    localStorage.setItem(PANEL_ZU_KEY, zu ? "1" : "0");
+  } catch {
+    // Speicher gesperrt (privater Modus) - dann eben nur für diese Sitzung
+  }
+  updateCanvasRand();
+  if (mitte) centerOn(mitte.x, mitte.y);
+}
+
+function bindPanelToggle(): void {
+  let zu = false;
+  try {
+    zu = localStorage.getItem(PANEL_ZU_KEY) === "1";
+  } catch {
+    // s. o.
+  }
+  setPanelZu(zu);
+  const screen = document.getElementById("editor-screen")!;
+  document.getElementById("panel-toggle")!.addEventListener("click", () =>
+    setPanelZu(!screen.classList.contains("panel-zu"))
+  );
+  // Taste S klappt um - nicht beim Tippen in Eingabefeldern.
+  window.addEventListener("keydown", (e) => {
+    if (e.key.toLowerCase() !== "s" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const ziel = e.target as HTMLElement | null;
+    if (ziel && (ziel.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(ziel.tagName))) return;
+    e.preventDefault();
+    setPanelZu(!screen.classList.contains("panel-zu"));
+  });
+}
+
 function setFollow(on: boolean): void {
   followSelection = on && (selectedNpcId !== null || selectedPlayerId !== null);
   const checkbox = document.getElementById("follow-checkbox") as HTMLInputElement;
@@ -401,21 +706,10 @@ function render(): void {
 
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(worldGrid.minimapCanvas, 0, 0, worldGrid.breite, worldGrid.hoehe, 0, 0, canvas.width, canvas.height);
-  drawBuildings();
   drawSelectionOverlay();
   drawNpcs();
   drawPlayers();
   updateHover();
-}
-
-function drawBuildings(): void {
-  for (const g of connection!.db.gebaeude.iter()) {
-    if (g.mapId !== currentMapId) continue;
-    ctx!.globalAlpha = g.fortschritt >= 100 ? 1 : 0.45;
-    ctx!.fillStyle = GEBAEUDE_FARBEN[g.typ] ?? "#fff";
-    ctx!.fillRect(g.x * scale, g.y * scale, scale, scale);
-  }
-  ctx!.globalAlpha = 1;
 }
 
 function drawNpcs(): void {
@@ -426,7 +720,7 @@ function drawNpcs(): void {
     const py = npc.posY * scale + scale / 2;
     const selected = npc.npcId === selectedNpcId;
     const farbe = npcFarbe(npc.art);
-    formPfad(NPC_FORMEN[npc.kategorie] ?? "kreis", px, py, selected ? radius + 1 : radius);
+    formPfad(NPC_FORM, px, py, selected ? radius + 1 : radius);
     ctx!.fillStyle = farbe;
     ctx!.fill();
     ctx!.lineWidth = selected ? 2 : 1;
@@ -435,30 +729,16 @@ function drawNpcs(): void {
   }
 }
 
-const FORM_NAMEN: Record<Form, string> = { kreis: "Kreis", quadrat: "Quadrat", raute: "Raute", dreieck: "Dreieck" };
-
-/** Legt den Pfad einer Figur um (px, py) mit "Radius" r an (Kreis, Quadrat, Raute, Dreieck). */
-/** Kleines Legendensymbol in Artfarbe und Kategorieform (CSS-Klassen in editor.css). */
-function punktHtml(art: number, kategorie: number): string {
-  return `<span class="punkt ${NPC_FORMEN[kategorie] ?? "kreis"}" style="background:${npcFarbe(art)}"></span>`;
+/** Kleines Legendensymbol in Artfarbe (CSS-Klassen in editor.css). */
+function punktHtml(art: number): string {
+  return `<span class="punkt ${NPC_FORM}" style="background:${npcFarbe(art)}"></span>`;
 }
 
+/** Legt den Pfad einer Figur um (px, py) mit "Radius" r an (Kreis, Dreieck). */
 function formPfad(form: Form, px: number, py: number, r: number): void {
   const c = ctx!;
   c.beginPath();
   switch (form) {
-    case "quadrat": {
-      const h = r * 0.85;
-      c.rect(px - h, py - h, 2 * h, 2 * h);
-      break;
-    }
-    case "raute":
-      c.moveTo(px, py - r * 1.15);
-      c.lineTo(px + r * 1.15, py);
-      c.lineTo(px, py + r * 1.15);
-      c.lineTo(px - r * 1.15, py);
-      c.closePath();
-      break;
     case "dreieck":
       c.moveTo(px, py - r * 1.15);
       c.lineTo(px + r, py + r * 0.85);
@@ -486,7 +766,7 @@ function drawPlayers(): void {
   }
 }
 
-/** Wahrnehmungsradius, Laufziel und Sippenaufgabe des ausgewählten NPCs. */
+/** Wahrnehmungsradius, Laufziel und Streifzugziel des ausgewählten NPCs. */
 function drawSelectionOverlay(): void {
   if (selectedNpcId === null) return;
   const npc = connection!.db.npc.NpcId.find(selectedNpcId);
@@ -515,9 +795,9 @@ function drawSelectionOverlay(): void {
     ctx!.stroke();
     ctx!.strokeRect(x * scale, y * scale, scale, scale);
   };
-  if (einblick.aufgabe !== 0 && (einblick.aufgabeZielX !== 0 || einblick.aufgabeZielY !== 0)) {
+  if (einblick.streifzielX !== 0 || einblick.streifzielY !== 0) {
     ctx!.setLineDash([4, 3]);
-    linie(einblick.aufgabeZielX, einblick.aufgabeZielY, "#80c0ff");
+    linie(einblick.streifzielX, einblick.streifzielY, "#80c0ff");
     ctx!.setLineDash([]);
   }
   if (einblick.hatZiel) {
@@ -731,7 +1011,6 @@ function handleNpcPointer(tile: { x: number; y: number }, e: MouseEvent, firstPr
       ? connection!.reducers.npcGruppeErstellen({ mapId: currentMapId, art: npcBrush.art, x: tile.x, y: tile.y, anzahl })
       : connection!.reducers.npcErstellen({
           mapId: currentMapId,
-          kategorie: npcBrush.kategorie,
           art: npcBrush.art,
           x: tile.x,
           y: tile.y,
@@ -830,18 +1109,8 @@ function setHover(npcId: bigint | null, playerId: bigint | null): void {
   scheduleRender();
 }
 
-function sippeText(sippeId: bigint): string {
-  if (sippeId === 0n) return "";
-  const sippe = connection!.db.sippe.SippeId.find(sippeId);
-  if (!sippe) return `Sippe #${sippeId}`;
-  const siedlung = sippe.siedlungId !== 0n ? connection!.db.siedlung.SiedlungId.find(sippe.siedlungId) : undefined;
-  return `Sippe ${escapeHtml(sippe.name)}${siedlung ? ` (${escapeHtml(siedlung.name)})` : " (nomadisch)"}`;
-}
-
 function npcTipHtml(npc: NpcRow): string {
   let html = `<b>${NPC_ART_NAMES[npc.art] ?? `Art ${npc.art}`}</b> #${npc.npcId}<br>HP ${npc.hp}/${npc.hpMaximum} · (${npc.posX}, ${npc.posY})`;
-  const sippe = sippeText(npc.sippeId);
-  if (sippe) html += `<br>${sippe}`;
   const einblick = ownEinblick();
   if (einblick && einblick.npcId === npc.npcId) html += `<br>${name(AKTION_NAMEN, einblick.aktion)}`;
   return html;
@@ -951,11 +1220,9 @@ function zielBeschreibung(x: number, y: number): string {
 
 function npcDetailHtml(npc: NpcRow): string {
   const profil = connection!.db.npcProfil.Art.find(npc.art);
-  let html = `<b>${NPC_ART_NAMES[npc.art]}</b> #${npc.npcId} · ${NPC_KATEGORIE_NAMEN[npc.kategorie] ?? ""}`;
+  let html = `<b>${NPC_ART_NAMES[npc.art]}</b> #${npc.npcId}`;
   html += zeile("HP", `${npc.hp}/${npc.hpMaximum}`) + balken(npc.hp / Math.max(1, npc.hpMaximum), null, "");
   html += zeile("Position", `(${npc.posX}, ${npc.posY})`);
-  const sippe = sippeText(npc.sippeId);
-  if (sippe) html += zeile("Sippe", sippe);
 
   const e = ownEinblick();
   if (!e || e.npcId !== npc.npcId) return html + `<p class="editor-hint">Verhalten wird geladen...</p>`;
@@ -1010,8 +1277,8 @@ function npcDetailHtml(npc: NpcRow): string {
     html += zeile("Alarm", `<b>${feind}</b>, noch ${formatDauer(e.alarmRestS)}`);
   }
 
-  if (e.aufgabe !== 0) {
-    html += zeile("Aufgabe", `${name(AUFGABE_NAMEN, e.aufgabe)} → (${e.aufgabeZielX}, ${e.aufgabeZielY})`);
+  if (e.streifzielX !== 0 || e.streifzielY !== 0) {
+    html += zeile("Streifzugziel", `(${e.streifzielX}, ${e.streifzielY})`);
   }
 
   let fortpflanzung: string;
@@ -1079,10 +1346,9 @@ function refreshBestand(): void {
     `<th title="geboren">Geb.</th><th title="verhungert">Hung.</th><th title="an Altersschwäche gestorben">Alter</th>` +
     `<th title="von NPCs getötet">Ger.</th><th title="von Spielern getötet">Sp.</th></tr>`;
   for (let art = 0; art < arten; art++) {
-    const kategorie = NPC_KATEGORIE_ARTEN.findIndex(([a, b]) => art >= a && art <= b);
     html +=
       `<tr>` +
-      `<td>${punktHtml(art, kategorie)}${NPC_ART_NAMES[art]}</td>` +
+      `<td>${punktHtml(art)}${NPC_ART_NAMES[art]}</td>` +
       `<td class="${anzahl[art] === 0 ? "null" : ""}">${anzahl[art]}</td>` +
       `<td><canvas width="44" height="14" data-spark="${art}"></canvas></td>` +
       zelle(summen.geboren[art], "+") +
@@ -1119,46 +1385,6 @@ function refreshBestand(): void {
   }
 }
 
-function refreshSiedlungen(): void {
-  const tabelle = document.getElementById("siedlungen-tabelle")!;
-  const siedlungen = Array.from(connection!.db.siedlung.iter()).filter((s) => s.mapId === currentMapId);
-  document.getElementById("siedlungen-summe")!.textContent = `${siedlungen.length}`;
-  if (siedlungen.length === 0) {
-    tabelle.innerHTML = `<tr><td class="leise">Keine Siedlungen auf dieser Karte.</td></tr>`;
-    return;
-  }
-
-  const mitglieder = new Map<bigint, number>();
-  for (const npc of connection!.db.npc.iter()) {
-    if (npc.mapId === currentMapId && npc.sippeId !== 0n) mitglieder.set(npc.sippeId, (mitglieder.get(npc.sippeId) ?? 0) + 1);
-  }
-  const gebaeude = new Map<bigint, { typ: number[]; baustellen: number }>();
-  for (const g of connection!.db.gebaeude.iter()) {
-    if (g.mapId !== currentMapId) continue;
-    let e = gebaeude.get(g.siedlungId);
-    if (!e) gebaeude.set(g.siedlungId, (e = { typ: [0, 0, 0], baustellen: 0 }));
-    if (g.fortschritt >= 100) e.typ[g.typ] = (e.typ[g.typ] ?? 0) + 1;
-    else e.baustellen++;
-  }
-
-  let html =
-    `<tr><th>Siedlung</th><th title="Mitglieder der Sippe">Einw.</th><th>Holz</th><th>Erz</th><th>Nahr.</th>` +
-    `<th title="Hütten / Lager / Felder (+ Baustellen)">H/L/F</th></tr>`;
-  siedlungen.sort((a, b) => a.name.localeCompare(b.name));
-  for (const s of siedlungen) {
-    const sippe = connection!.db.sippe.SippeId.find(s.sippeId);
-    const farbe = sippe ? `#${sippe.farbe.toString(16).padStart(6, "0")}` : "#888";
-    const g = gebaeude.get(s.siedlungId) ?? { typ: [0, 0, 0], baustellen: 0 };
-    html +=
-      `<tr class="klickbar" data-x="${s.zentrumX}" data-y="${s.zentrumY}" title="Kamera auf (${s.zentrumX}, ${s.zentrumY})">` +
-      `<td><span class="punkt" style="background:${farbe}"></span>${escapeHtml(s.name)}</td>` +
-      `<td>${mitglieder.get(s.sippeId) ?? 0}</td><td>${s.holz}</td><td>${s.erz}</td><td>${s.nahrung}</td>` +
-      `<td>${g.typ[0]}/${g.typ[1]}/${g.typ[2]}${g.baustellen ? ` +${g.baustellen}` : ""}</td>` +
-      `</tr>`;
-  }
-  tabelle.innerHTML = html;
-}
-
 function profilHtml(p: ProfilRow): string {
   const liste = (m: number) => artenAusMaske(m).join(", ") || "-";
   let html = "";
@@ -1169,7 +1395,7 @@ function profilHtml(p: ProfilRow): string {
   html += zeile("Flieht vor", liste(p.bedrohungMaske) + (p.fliehtVorSpielern ? ", Spielern" : ""));
   html += zeile(
     "Spieler",
-    [p.naehertSichSpielern ? "nähert sich" : "", p.greiftSpielerAn ? "greift an" : "", p.fliehtVorSpielern ? "flieht" : ""]
+    [p.greiftSpielerAn ? "greift an" : "", p.fliehtVorSpielern ? "flieht" : ""]
       .filter(Boolean)
       .join(", ") || "ignoriert"
   );
@@ -1210,10 +1436,9 @@ function renderProfiles(): void {
   }
   liste.innerHTML = profile
     .map((p) => {
-      const kategorie = NPC_KATEGORIE_ARTEN.findIndex(([a, b]) => p.art >= a && p.art <= b);
       return (
         `<details data-art="${p.art}"${offen.has(String(p.art)) ? " open" : ""}>` +
-        `<summary>${punktHtml(p.art, kategorie)}${NPC_ART_NAMES[p.art] ?? p.art}</summary>` +
+        `<summary>${punktHtml(p.art)}${NPC_ART_NAMES[p.art] ?? p.art}</summary>` +
         `<div class="info-block">${profilHtml(p)}</div></details>`
       );
     })
@@ -1225,18 +1450,10 @@ function refreshInfoPanel(): void {
   refreshAuswahl();
   if (currentTool !== "info") return;
   refreshBestand();
-  refreshSiedlungen();
 }
 
 function bindInfoPanel(): void {
   document.getElementById("verlauf-fenster")!.addEventListener("change", refreshInfoPanel);
-  document.getElementById("siedlungen-tabelle")!.addEventListener("click", (e) => {
-    const row = (e.target as HTMLElement).closest<HTMLTableRowElement>("tr[data-x]");
-    if (!row) return;
-    setFollow(false);
-    centerOn(Number(row.dataset.x), Number(row.dataset.y));
-    scheduleRender();
-  });
   // Tabellen sekündlich auffrischen (ein NpcTick pro Sekunde) statt bei jedem der
   // hunderten Zeilen-Callbacks.
   window.setInterval(refreshInfoPanel, 1000);
@@ -1259,7 +1476,9 @@ async function startEditor(): Promise<void> {
   bindZoomControls();
   bindCanvasEvents();
   window.addEventListener("resize", updateCanvasRand);
+  bindPanelToggle();
   bindMapControls();
+  bindSimulationControls();
   bindSelectionButtons();
   bindInfoPanel();
 
@@ -1312,8 +1531,14 @@ function boot(): void {
 
       conn.db.worldMeta.onInsert(() => refreshMapList());
       conn.db.worldMeta.onUpdate(() => refreshMapList());
+      conn.db.worldMeta.onDelete((_ctx, row) => karteVerschwunden(row.mapId));
+      conn.db.standardMap.onInsert(() => refreshMapList());
+      conn.db.standardMap.onUpdate(() => refreshMapList());
+      // Jeder NpcTick schreibt die Uhr (Tick-Zähler) - nur eine Textzeile, billig.
+      conn.db.simUhr.onInsert(() => refreshSimulation());
+      conn.db.simUhr.onUpdate(() => refreshSimulation());
 
-      // Gelände ändert sich auch ohne Editor (Kräuterfraß, Veröden, Erholung, Sippen-Ernte):
+      // Gelände ändert sich auch ohne Editor (Kräuterfraß, Veröden, Erholung, Nachwachsen):
       // Kachel ins Raster übernehmen, Minimap-Pixel neu, einmal pro Frame neu zeichnen.
       conn.db.worldTile.onUpdate((_ctx, _old, row) => {
         if (!worldGrid || row.mapId !== currentMapId) return;
@@ -1352,10 +1577,6 @@ function boot(): void {
           selectPlayer(null);
         }
       });
-
-      conn.db.gebaeude.onInsert(() => scheduleRender());
-      conn.db.gebaeude.onUpdate(() => scheduleRender());
-      conn.db.gebaeude.onDelete(() => scheduleRender());
 
       // Einblick: kommt einmal pro NpcTick für den beobachteten NPC.
       const einblickGeaendert = () => {

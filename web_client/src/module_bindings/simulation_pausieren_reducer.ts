@@ -10,14 +10,6 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
-export default __t.row({
-  siedlungId: __t.u64().primaryKey().name("siedlung_id"),
-  mapId: __t.u32().name("map_id"),
-  sippeId: __t.u64().name("sippe_id"),
-  name: __t.string(),
-  zentrumX: __t.i16().name("zentrum_x"),
-  zentrumY: __t.i16().name("zentrum_y"),
-  holz: __t.u32(),
-  erz: __t.u32(),
-  nahrung: __t.u32(),
-});
+export default {
+  pausiert: __t.bool(),
+};

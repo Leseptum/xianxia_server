@@ -46,6 +46,31 @@
   overflow-y: auto;
 }
 
+/* Schmale Leiste zwischen Karte und Seitenleiste: klappt die Seitenleiste ein/aus. */
+#panel-toggle {
+  flex: none;
+  width: 20px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-left: 1px solid #505059;
+  border-radius: 0;
+  background: #262634;
+  color: #ccc;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#panel-toggle:hover {
+  background: #2a2a38;
+  color: #fff;
+}
+
+#editor-screen.panel-zu #editor-panel {
+  display: none;
+}
+
 #editor-panel h1 {
   font-size: 1.1rem;
   margin: 0 0 0.8rem;
@@ -80,10 +105,6 @@
   margin-bottom: 0.5rem;
 }
 
-#set-standard-button {
-  width: 100%;
-  margin-bottom: 0.5rem;
-}
 
 #new-map-form {
   margin-bottom: 0.5rem;
@@ -116,6 +137,100 @@
 
 #new-map-form button {
   width: 100%;
+}
+
+#new-map-form .button-row button,
+#new-map-form .seed-zeile button {
+  width: auto;
+  flex: 1;
+}
+
+.karten-knoepfe,
+#new-map-form .button-row {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 0.5rem;
+}
+
+.karten-knoepfe button {
+  flex: 1;
+  margin: 0;
+}
+
+#sim-status {
+  margin: 0 0 0.4rem;
+}
+
+.sim-knoepfe {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.sim-knoepfe button {
+  flex: 1;
+  margin: 0;
+}
+
+.sim-knoepfe label {
+  flex: 1;
+  margin: 0;
+}
+
+#sim-pause-button.pausiert {
+  background: #7a5a12;
+  border-color: #c9a227;
+}
+
+#vorschau-rahmen {
+  background: #000;
+  border: 1px solid #444;
+  margin-bottom: 0.4rem;
+}
+
+#vorschau-canvas {
+  display: block;
+  width: 100%;
+  image-rendering: pixelated;
+}
+
+#vorschau-modi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
+}
+
+#new-map-form #vorschau-modi label.check-label {
+  margin: 0 0 0.2rem;
+}
+
+#new-map-form #vorschau-modi input {
+  width: auto;
+}
+
+#new-map-form .seed-zeile,
+#new-map-form .regler {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+#new-map-form input[type="range"] {
+  width: 140px;
+  padding: 0;
+  background: none;
+  border: none;
+}
+
+#new-map-form output {
+  width: 3.2rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#vorschau-info {
+  margin-top: 0.3rem;
 }
 
 #tool-tabs {
@@ -343,15 +458,6 @@
   margin-right: 5px;
   vertical-align: baseline;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
-}
-
-.punkt.quadrat {
-  border-radius: 1px;
-}
-
-.punkt.raute {
-  border-radius: 1px;
-  transform: rotate(45deg) scale(0.85);
 }
 
 .info-table canvas {

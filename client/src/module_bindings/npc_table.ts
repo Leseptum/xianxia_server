@@ -13,11 +13,9 @@ import {
 export default __t.row({
   npcId: __t.u64().primaryKey().name("npc_id"),
   mapId: __t.u32().name("map_id"),
-  kategorie: __t.u8(),
   art: __t.u8(),
   posX: __t.i16().name("pos_x"),
   posY: __t.i16().name("pos_y"),
   hp: __t.u16(),
   hpMaximum: __t.u16().name("hp_maximum"),
-  sippeId: __t.u64().name("sippe_id"),
 });

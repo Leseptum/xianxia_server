@@ -19,4 +19,10 @@ export default __t.row({
   hoehe: __t.i16(),
   wasserAnteil: __t.f32().name("wasser_anteil"),
   skala: __t.f32(),
+  oktaven: __t.u8(),
+  persistenz: __t.f64(),
+  inselFalloff: __t.f64().name("insel_falloff"),
+  feuchtigkeit: __t.f64(),
+  fluesse: __t.u8(),
+  generatorVersion: __t.u8().name("generator_version"),
 });

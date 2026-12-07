@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 // Beobachtung für den Editor: was ein einzelner NPC gerade tut (NpcEinblick), die statischen
 // Verhaltensprofile der Arten (NpcProfil) und ein Bestandsverlauf pro Minute (OekoVerlauf).
-// Gleiche partielle Klasse wie Lib.cs/Npcs.cs/Sippen.cs.
+// Gleiche partielle Klasse wie Lib.cs/Npcs.cs.
 //
 // NpcZustand ist privat und ändert sich fast jeden Tick - ihn öffentlich zu machen, hieße
 // hunderte Zeilen-Updates pro Sekunde an jeden Client. Stattdessen schreibt der NpcTick nur
@@ -20,18 +20,14 @@ public static partial class Module
         AlarmAngriff     = 3, // Gruppe/selbst angegriffen -> Angreifer stellen
         AlarmFlucht      = 4,
         Flucht           = 5, // vor Bedrohung (BedrohungMaske/Spieler)
-        SpielerBekaempfen= 6, // Spieler mit feindlichem Ruf
-        Sippenarbeit     = 7,
-        Pluendern        = 8,
-        Jagd             = 9,
-        Fressen          = 10,
-        FutterSuche      = 11,
-        Streifzug        = 12,
-        Zusammenhalt     = 13,
-        SpielerAnnaehern = 14,
-        Rudeljagd        = 15, // läuft auf die Beute eines jagenden Rudelmitglieds mit
-        Partnersuche     = 16, // paarungsbereit: geht auf einen ebenfalls bereiten Artgenossen zu
-        Abwandern        = 17, // paarungsbereit im Gedränge: zieht von den Artgenossen weg
+        Jagd             = 6,
+        Fressen          = 7,
+        FutterSuche      = 8,
+        Streifzug        = 9,
+        Zusammenhalt     = 10,
+        Rudeljagd        = 11, // läuft auf die Beute eines jagenden Rudelmitglieds mit
+        Partnersuche     = 12, // paarungsbereit: geht auf einen ebenfalls bereiten Artgenossen zu
+        Abwandern        = 13, // paarungsbereit im Gedränge: zieht von den Artgenossen weg
     }
 
     private enum Ausdauer : byte
@@ -64,9 +60,8 @@ public static partial class Module
         public ulong  FeindNpcId;
         public ulong  FeindSpielerId;
         public int    AlarmRestS;      // 0 = kein Alarm
-        public byte   Aufgabe;         // Aufgabe (Sippen.cs)
-        public short  AufgabeZielX;
-        public short  AufgabeZielY;
+        public short  StreifzielX;     // NpcZustand.ZielX/ZielY, (0, 0) = kein Streifzug
+        public short  StreifzielY;
         public int    FortpflanzungInS;// Cooldown-Rest (0 = abgelaufen; Hunger/Alter separat)
         public long   StandUs;         // Zeitpunkt der Werte
     }
@@ -83,7 +78,6 @@ public static partial class Module
         public ushort BeuteMaske;
         public ushort BedrohungMaske;
         public bool   FliehtVorSpielern;
-        public bool   NaehertSichSpielern;
         public byte   Ernaehrung;
         public byte   SprintSchritte;
         public int    SprintDauerS;
@@ -98,7 +92,6 @@ public static partial class Module
         public int    ErwachsenAbS;
         public int    ReproCooldownS;
         public byte   Wurfgroesse;
-        public int    MaxProKarte;         // immer 0: Artgrenze entfernt, Spalte bleibt fürs Schema
         public byte   GruppeMin;
         public byte   GruppeMax;
         public bool   GreiftSpielerAn;
@@ -118,8 +111,6 @@ public static partial class Module
         public List<int> Altersschwach;
         public List<int> Gerissen;     // von NPCs getötet (auch Verteidigungs-Kills)
         public List<int> DurchSpieler; // von Spielern getötet
-        public int       Siedlungen;
-        public int       Gebaeude;
     }
 
     private const long VERLAUF_DAUER_S = 12 * 3600;
@@ -185,8 +176,7 @@ public static partial class Module
         RudelzieleAufraeumen(jetzt);
         Log.Info($"Oeko Karte {k.MapId}: {k.Lebend} NPCs [{string.Join(",", k.ArtAnzahl)}], " +
                  $"+{Summe(z.Geboren)} geboren, -{Summe(z.Verhungert)} verhungert, -{Summe(z.Altersschwach)} Alter, " +
-                 $"{Summe(z.Gerissen)} gerissen, {Summe(z.DurchSpieler)} durch Spieler seit letztem Log, " +
-                 $"{k.Siedlungen.Count} Siedlungen, {k.Gebaeude.Count} Gebäude");
+                 $"{Summe(z.Gerissen)} gerissen, {Summe(z.DurchSpieler)} durch Spieler seit letztem Log");
 
         ctx.Db.OekoVerlauf.Insert(new OekoVerlauf
         {
@@ -199,8 +189,6 @@ public static partial class Module
             Altersschwach = new List<int>(z.Altersschwach),
             Gerissen      = new List<int>(z.Gerissen),
             DurchSpieler  = new List<int>(z.DurchSpieler),
-            Siedlungen    = k.Siedlungen.Count,
-            Gebaeude      = k.Gebaeude.Count,
         });
         OEKO_ZAEHLER[k.MapId] = new OekoZaehler();
 
@@ -216,7 +204,7 @@ public static partial class Module
     // Zeile "Verhalten Karte N" neben "Oeko Karte N" erklärt, WARUM sich ein Bestand ändert
     // (z. B. hungrige Jäger, die nichts tun, oder Jagden ohne Annäherung). Nur Modulspeicher,
     // wie OekoZaehler. Auswertung über die Zeit: scripts/oeko_log.py.
-    private const int AKTIONEN = 18; // Anzahl Werte in Aktion
+    private const int AKTIONEN = 14; // Anzahl Werte in Aktion
 
     private sealed class VerhaltenZaehler
     {
@@ -253,9 +241,8 @@ public static partial class Module
 
     private static readonly string[] AKTION_KURZ =
     {
-        "?", "nichts", "wandert", "verteidigt", "alarmflucht", "flucht", "spielerkampf", "sippe",
-        "plündert", "jagd", "frisst", "futtersuche", "streifzug", "zusammenhalt", "spielernähe", "rudeljagd",
-        "partnersuche", "abwandern",
+        "?", "nichts", "wandert", "verteidigt", "alarmflucht", "flucht", "jagd", "frisst", "futtersuche",
+        "streifzug", "zusammenhalt", "rudeljagd", "partnersuche", "abwandern",
     };
 
     // Am Ende von KarteTicken (NPC-Teil), einmal pro Tick und Karte.
@@ -397,9 +384,8 @@ public static partial class Module
             FeindNpcId       = alarmRestUs > 0 ? z.FeindNpcId : 0,
             FeindSpielerId   = alarmRestUs > 0 ? z.FeindSpielerId : 0,
             AlarmRestS       = alarmRestUs > 0 ? (int)((alarmRestUs + US_PRO_S - 1) / US_PRO_S) : 0,
-            Aufgabe          = z.Aufgabe,
-            AufgabeZielX     = z.ZielX,
-            AufgabeZielY     = z.ZielY,
+            StreifzielX      = z.ZielX,
+            StreifzielY      = z.ZielY,
             FortpflanzungInS = reproRestUs > 0 ? (int)((reproRestUs + US_PRO_S - 1) / US_PRO_S) : 0,
             StandUs          = jetzt,
         };
@@ -444,13 +430,12 @@ public static partial class Module
                 BeuteMaske          = p.BeuteMaske,
                 BedrohungMaske      = p.BedrohungMaske,
                 FliehtVorSpielern   = p.FliehtVorSpielern,
-                NaehertSichSpielern = p.NaehertSichSpielern,
                 Ernaehrung          = (byte)p.Ernaehrung,
                 SprintSchritte      = p.SprintSchritte,
                 SprintDauerS        = p.SprintDauerS,
                 ErholungS           = p.ErholungS,
                 Schaden             = p.Schaden,
-                HpMaximum           = HpFuerArt(art),
+                HpMaximum           = NPC_HP[art],
                 Masse               = p.Masse,
                 SpawnGewicht        = p.SpawnGewicht,
                 HungrigNachS        = p.HungrigNachS,
@@ -459,7 +444,6 @@ public static partial class Module
                 ErwachsenAbS        = p.LebensdauerS > 0 ? (int)(p.LebensdauerS * ERWACHSEN_ANTEIL) : 60,
                 ReproCooldownS      = p.ReproCooldownS,
                 Wurfgroesse         = p.Wurfgroesse,
-                MaxProKarte         = 0,
                 GruppeMin           = p.GruppeMin,
                 GruppeMax           = p.GruppeMax,
                 GreiftSpielerAn     = p.GreiftSpielerAn,
