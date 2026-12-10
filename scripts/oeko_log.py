@@ -43,10 +43,21 @@ import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 
-# Seit dem 07.12.2026 gibt es nur noch Hase (0) und Wolf (1); die übrigen Namen bleiben für ältere
-# Logs (Bestandslisten mit 9 Einträgen). Die Zeitleiste zeigt nur Arten, die im Fenster vorkommen.
-ARTEN = ["Hase", "Wolf", "Tiger", "Wanderer", "Einsiedler", "Räuber", "Fuchsgeist", "Kranich-Fee", "Berggeist"]
-KURZ = ["Hase", "Wolf", "Tigr", "Wand", "Eins", "Räub", "Fuch", "Kran", "Berg"]
+# Seit dem 07.12.2026 gibt es nur noch Hase (0) und Wolf (1), seit dem 10.12.2026 wieder Mensch (2).
+# Ältere Logs haben Bestandslisten mit 9 Einträgen, dort ist Index 2 der Tiger (ARTEN_ALT). Die
+# Zeitleiste zeigt nur Arten, die im Fenster vorkommen.
+ARTEN_ALT = ["Hase", "Wolf", "Tiger", "Wanderer", "Einsiedler", "Räuber", "Fuchsgeist", "Kranich-Fee", "Berggeist"]
+KURZ_ALT = ["Hase", "Wolf", "Tigr", "Wand", "Eins", "Räub", "Fuch", "Kran", "Berg"]
+ARTEN_NEU = ["Hase", "Wolf", "Mensch"]
+KURZ_NEU = ["Hase", "Wolf", "Mens"]
+ARTEN = ARTEN_ALT + ["Mensch"]  # Reihenfolge der Verhaltenstabellen (dort stehen Namen im Log)
+
+
+def namen(reihe):
+    """(ARTEN, KURZ) passend zu den Bestandslisten: 9 Einträge = Logs vor dem 07.12.2026."""
+    if any(len(d["bestand"]) > len(ARTEN_NEU) for _, d in reihe):
+        return ARTEN_ALT, KURZ_ALT
+    return ARTEN_NEU, KURZ_NEU
 
 OEKO = re.compile(
     r"Oeko Karte (\d+): (\d+) NPCs \[([\d,]*)\], \+(\d+) geboren, -(\d+) verhungert, -(\d+) Alter, "
@@ -188,15 +199,16 @@ def zeitleiste(reihe, stunden):
         eimer[ts // fenster].append(d)
     # Spalten nur für Arten, die im Zeitraum vorkommen (mindestens Hase/Wolf); Siedlungen/Gebäude
     # nur, wenn es welche gab (Logs vor dem 07.12.2026).
+    arten_namen, kurz = namen(reihe)
     arten = 2
     for _, d in reihe:
-        for i, v in enumerate(d["bestand"][:len(ARTEN)]):
+        for i, v in enumerate(d["bestand"][:len(arten_namen)]):
             if v:
                 arten = max(arten, i + 1)
     sdl = any(d["siedlungen"] or d["gebaeude"] for _, d in reihe)
     voll = lambda bestand: (bestand + [0] * arten)[:arten]
     print(f"Bestand = Stand am Ende des Fensters, Geburten/Tode = Summe im Fenster")
-    print(f"{'Zeit (UTC)':16} " + " ".join(f"{n:>5}" for n in KURZ[:arten])
+    print(f"{'Zeit (UTC)':16} " + " ".join(f"{n:>5}" for n in kurz[:arten])
           + "   +geb  -hung  -alt  riss  spiel" + ("  Sdl  Geb" if sdl else ""))
     erste_ts, erste = reihe[0]
     print(f"{iso(erste_ts):16} " + " ".join(f"{v:>5}" for v in voll(erste["bestand"])) + "  (erste Zeile)")
@@ -261,7 +273,7 @@ def aussterben(reihe):
     Logbeginn), Höchststand, wann sie auf 0 fiel und wie lange das dauerte. Spätere Episoden
     entstehen z. B. durch NPCs, die im Editor gesetzt wurden."""
     zeilen = []
-    for a, name in enumerate(ARTEN):
+    for a, name in enumerate(namen(reihe)[0]):
         werte = [(ts, d["bestand"][a] if a < len(d["bestand"]) else 0) for ts, d in reihe]
         if max(v for _, v in werte) == 0:
             zeilen.append(f"  {name:11} nie vorhanden")

@@ -73,25 +73,27 @@ public static partial class Module
     private const int    STREIFZUG_MAX          = 24;   // ... höchstens so weit
     private const int    STREIFZUG_SICHT        = 3;    // Pflanzenfresser bewerten Streifzugziele nach den Kräutern im 7x7 darum
 
-    private static readonly ushort[] NPC_HP = { 20, 40 }; // Hase, Wolf
+    private static readonly ushort[] NPC_HP = { 20, 40, 50 }; // Hase, Wolf, Mensch
 
     // Obergrenzen fürs Nachwachsen, nach Boden-Byte (Wasser, Sand, Gras, Waldboden, Fels, Schnee,
-    // Schlamm, Erde, Hasenbau, Wolfsbau). Erde: keine Kräuter - kahlgefressenes Gras (KraeuterFressen), wird nach
+    // Schlamm, Erde, Hasenbau, Wolfsbau, Langhaus). Erde: keine Kräuter - kahlgefressenes Gras (KraeuterFressen), wird nach
     // ERDE_ERHOLUNG_S wieder Gras. Sand: Werte der früheren Wüste (1 Kraut, kein Holz), gilt jetzt
-    // auch am Strand. Baue: nichts. Die Startmengen würfelt der Kartengenerator (Kartengenerator.cs) je Biom.
-    private static readonly byte[] KRAEUTER_MAX = { 0, 1, 2, 8, 2, 0, 6, 0, 0, 0 };
-    private static readonly byte[] HOLZ_MAX     = { 0, 0, 2, 6, 2, 0, 1, 2, 0, 0 };
+    // auch am Strand. Baue und Langhäuser: nichts. Die Startmengen würfelt der Kartengenerator (Kartengenerator.cs) je Biom.
+    private static readonly byte[] KRAEUTER_MAX = { 0, 1, 2, 8, 2, 0, 6, 0, 0, 0, 0 };
+    private static readonly byte[] HOLZ_MAX     = { 0, 0, 2, 6, 2, 0, 1, 2, 0, 0, 0 };
 
     // ---------------------------------------------------------------- Enums & Profile
 
     // Indiziert NPC_VERHALTEN und NPC_HP. Die übrigen Arten (Tiger, Menschen samt Sippen,
-    // Fabelwesen) wurden am 07.12.2026 entfernt.
+    // Fabelwesen) wurden am 07.12.2026 entfernt; Menschen kamen am 10.12.2026 als Familien mit
+    // Langhaus zurück (nutzen das Bau-System, keine Sippen/Siedlungen/Gebäude).
     public enum NpcArt : byte
     {
-        Hase = 0,
-        Wolf = 1,
+        Hase   = 0,
+        Wolf   = 1,
+        Mensch = 2,
     }
-    private const int NPC_ARTEN = 2;
+    private const int NPC_ARTEN = 3;
 
     private enum Ernaehrung : byte
     {
@@ -128,6 +130,7 @@ public static partial class Module
         public Boden      GraebtAuf;           // auf diesem Boden gräbt eine Gruppe ihren Bau ...
         public Boden      BauBoden;            // ... und so wird die Kachel dann (Hasenbau/Wolfsbau)
         public int        BauAbstand;          // Mindestabstand (Tschebyschew) zu anderen Bauen derselben Art - Reviergröße
+        public byte       BauBreite;           // Kacheln nach rechts ab Bau.X (0/1 = eine Kachel; Langhaus 2x1)
         public byte       GruppeMin, GruppeMax; // GruppeMax > 1 = Herdenart; unter GruppeMin schließt sie sich anderen an (GruppenBilden)
         public byte       TeilenAb;            // so groß geworden, spaltet sich die Gruppe (RudelTeilen); beitreten nur darunter
         public bool       GreiftSpielerAn;     // hungrig: Spieler zählen als Beute
@@ -145,7 +148,7 @@ public static partial class Module
     {
         // Hase (0): schreckhafte Beute, vermehrt sich schnell.
         new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.07f, Wahrnehmungsradius = 5,
-            BeuteMaske = 0, BedrohungMaske = Maske(NpcArt.Wolf),
+            BeuteMaske = 0, BedrohungMaske = Maske(NpcArt.Wolf, NpcArt.Mensch),
             FliehtVorSpielern = true, Ernaehrung = Ernaehrung.Pflanzen,
             SprintSchritte = 2, SprintDauerS = 4, ErholungS = 8, Schaden = 0,
             Masse = 2f, SpawnGewicht = 6f, LebensdauerS = 900,
@@ -173,6 +176,24 @@ public static partial class Module
             // paarungsbereites Mitglied, die Wölfe starben wiederholt aus (08.12.2026).
             GruppeMin = 3, GruppeMax = 4, TeilenAb = 8,
             GreiftSpielerAn = false }, // Rudel verteidigen sich gegen Spieler (Alarm), jagen sie aber nicht
+        // Mensch (2): Familien mit Langhaus. Allesfresser - jagt Hasen, wenn welche in Sicht sind, sonst
+        // Kräuter. Ausdauerjäger: kein schneller Sprint (2 Felder wie der Hase), aber ein langes
+        // Sprintfenster - holt den Hasen in dessen Erschöpfungsphase ein. Fürchtet nichts; Wölfe jagen
+        // keine Menschen, wehren sich aber gegenseitig (Alarm, Schaden > 0).
+        new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.04f, Wahrnehmungsradius = 6,
+            BeuteMaske = Maske(NpcArt.Hase), BedrohungMaske = 0,
+            FliehtVorSpielern = false, Ernaehrung = Ernaehrung.Alles,
+            SprintSchritte = 2, SprintDauerS = 30, ErholungS = 30, Schaden = 10,
+            Masse = 60f, SpawnGewicht = 0f, LebensdauerS = 3600,
+            // Ein Kind pro Paar und 900 s, langsamer als Hasen (180 s, Wurf 2) und unabhängig von Rissen.
+            ReproCooldownS = 900, Wurfgroesse = 1,
+            // Nachwuchs nur im Langhaus der Familie: 2x1 Kacheln auf Gras, mindestens 6 Felder bis zum
+            // nächsten Langhaus - neue Familien suchen in der Nähe (BauSuchen: Umkreis 3·BauAbstand), so
+            // entstehen Weiler statt eines gleichmäßigen Rasters.
+            GraebtAuf = Boden.Gras, BauBoden = Boden.Langhaus, BauAbstand = 6, BauBreite = 2,
+            // Familie: ab 7 zieht die jüngere Hälfte aus und baut ein eigenes Langhaus (RudelTeilen).
+            GruppeMin = 2, GruppeMax = 5, TeilenAb = 7,
+            GreiftSpielerAn = false }, // verteidigen sich gegen Spieler (Alarm), greifen sie nicht an
     });
 
     // Hunger- und Fastenzeiten aus der Körpermasse statt handgesetzter Sekunden - so bleiben die
@@ -878,6 +899,7 @@ public static partial class Module
         uhr.ZeitUs += SIM_TICK_US;
         ctx.Db.SimUhr.Id.Update(uhr);
         TimerAbgleichen(ctx, timer, uhr.Faktor);
+        ProfileAbgleichenEinmal(ctx);
         long jetzt = uhr.ZeitUs;
         ulong tick = uhr.Tick;
 
@@ -1052,16 +1074,41 @@ public static partial class Module
         if (alt != null) foreach (var gid in alt) BAUZIELE.Remove(gid);
     }
 
-    // Darf hier ein Bau dieser Art entstehen? Passender Boden und kein Bau derselben Art näher als
-    // BauAbstand - gelesen aus dem Boden-Array, so zählen auch frisch gegrabene Baue dieses Ticks.
+    // Ein Bau belegt die Kacheln Bau.X .. Bau.X + Breite - 1 in Zeile Bau.Y: Hasen-/Wolfsbau eine,
+    // das Langhaus der Menschen zwei (2x1). Die Tabelle Bau speichert nur die linke Kachel.
+    private static int BauBreite(byte art) => art < NPC_ARTEN ? Math.Max(1, (int)NPC_VERHALTEN[art].BauBreite) : 1;
+
+    // Tschebyschew-Abstand von (x, y) zur nächsten Kachel des Baus ("am Bau" = höchstens BAU_RADIUS).
+    private static int ChebZumBau(int x, int y, int bauX, int bauY, byte art)
+    {
+        int rechts = bauX + BauBreite(art) - 1;
+        int dx = x < bauX ? bauX - x : x > rechts ? x - rechts : 0;
+        return Math.Max(dx, Math.Abs(y - bauY));
+    }
+
+    // Tragen noch alle Kacheln des Baus seinen Boden? (Der Editor kann eine übermalt haben.)
+    private static bool BauIntakt(byte[] boeden, int x, int y, byte art)
+    {
+        if (art >= NPC_ARTEN || y < 0 || y >= WELT_HOEHE) return false;
+        byte bauBoden = (byte)NPC_VERHALTEN[art].BauBoden;
+        for (int b = 0; b < BauBreite(art); b++)
+            if (x + b < 0 || x + b >= WELT_BREITE || boeden[x + b + y * WELT_BREITE] != bauBoden) return false;
+        return true;
+    }
+
+    // Darf hier (linke Kachel x, y) ein Bau dieser Art entstehen? Passender Boden unter allen Kacheln und
+    // kein Bau derselben Art näher als BauAbstand - gelesen aus dem Boden-Array, so zählen auch frisch
+    // gegrabene Baue dieses Ticks.
     private static bool BauplatzFrei(byte[] boeden, int x, int y, in NpcVerhalten p)
     {
-        if (x < 0 || x >= WELT_BREITE || y < 0 || y >= WELT_HOEHE) return false;
-        if (boeden[x + y * WELT_BREITE] != (byte)p.GraebtAuf) return false;
+        int breite = Math.Max(1, (int)p.BauBreite);
+        if (x < 0 || x + breite > WELT_BREITE || y < 0 || y >= WELT_HOEHE) return false;
+        for (int b = 0; b < breite; b++)
+            if (boeden[x + b + y * WELT_BREITE] != (byte)p.GraebtAuf) return false;
         int r = p.BauAbstand - 1;
         byte bau = (byte)p.BauBoden;
         for (int yy = Math.Max(0, y - r); yy <= Math.Min(WELT_HOEHE - 1, y + r); yy++)
-        for (int xx = Math.Max(0, x - r); xx <= Math.Min(WELT_BREITE - 1, x + r); xx++)
+        for (int xx = Math.Max(0, x - r); xx <= Math.Min(WELT_BREITE - 1, x + breite - 1 + r); xx++)
             if (boeden[xx + yy * WELT_BREITE] == bau) return false;
         return true;
     }
@@ -1099,7 +1146,7 @@ public static partial class Module
         }
         if (ziel.X < 0) return false; // Suche ruht: normal weiterleben (Wandern bringt neue Kandidaten)
 
-        if (Cheb(n.PosX, n.PosY, ziel.X, ziel.Y) <= 1)
+        if (ChebZumBau(n.PosX, n.PosY, ziel.X, ziel.Y, n.Art) <= 1)
         {
             if (BauplatzFrei(k.Boeden, ziel.X, ziel.Y, p)) BauGraben(ctx, k, gid, n.Art, ziel.X, ziel.Y);
             BAUZIELE.Remove(gid); // gegraben oder Platz inzwischen vergeben -> im nächsten Tick neu suchen
@@ -1110,24 +1157,28 @@ public static partial class Module
         return true;
     }
 
-    // Kachel wird zum Bau: Boden Hasenbau/Wolfsbau, Kräuter und Holz weg (Bau trägt nichts).
+    // Kacheln werden zum Bau: Boden Hasenbau/Wolfsbau/Langhaus, Kräuter und Holz weg (Bau trägt nichts).
     private static void BauGraben(ReducerContext ctx, KartenZustand k, ulong gid, byte art, short x, short y)
     {
         var p = NPC_VERHALTEN[art];
-        ulong tileId = WorldTileId(k.MapId, x, y);
-        var tile = ctx.Db.WorldTile.TileId.Find(tileId);
-        if (tile == null) return;
-        var t = tile.Value;
-        t.Boden = (byte)p.BauBoden;
-        t.KraeuterMenge = 0;
-        t.Holz = 0;
-        ctx.Db.WorldTile.TileId.Update(t);
-        ctx.Db.Nachwuchs.TileId.Delete(tileId);
-        ctx.Db.Erholung.TileId.Delete(tileId);
-        ctx.Db.Schonung.TileId.Delete(tileId);
-        BodenAendern(k, x, y, t.Boden);
-        int idx = x + y * WELT_BREITE;
-        if (k.Kraeuter[idx] != 0) KraeuterAendern(k, idx, 0);
+        for (int b = 0; b < BauBreite(art); b++)
+        {
+            short bx = (short)(x + b);
+            ulong tileId = WorldTileId(k.MapId, bx, y);
+            var tile = ctx.Db.WorldTile.TileId.Find(tileId);
+            if (tile == null) continue;
+            var t = tile.Value;
+            t.Boden = (byte)p.BauBoden;
+            t.KraeuterMenge = 0;
+            t.Holz = 0;
+            ctx.Db.WorldTile.TileId.Update(t);
+            ctx.Db.Nachwuchs.TileId.Delete(tileId);
+            ctx.Db.Erholung.TileId.Delete(tileId);
+            ctx.Db.Schonung.TileId.Delete(tileId);
+            BodenAendern(k, bx, y, t.Boden);
+            int idx = bx + y * WELT_BREITE;
+            if (k.Kraeuter[idx] != 0) KraeuterAendern(k, idx, 0);
+        }
         ctx.Db.Bau.Insert(new Bau { GruppeId = gid, MapId = k.MapId, Art = art, X = x, Y = y });
         k.Baue[gid] = (x, y, art);
         Verhalten(k.MapId).BaueGegraben[art]++;
@@ -1141,7 +1192,7 @@ public static partial class Module
         if (n.Art >= NPC_ARTEN || !Fortpflanzungsbereit(p, k.Zustand[i], jetzt)) return false;
         ulong gid = k.Zustand[i].GruppeId;
         if (gid == 0 || !k.Baue.TryGetValue(gid, out var bau)) return false;
-        if (Cheb(n.PosX, n.PosY, bau.X, bau.Y) > BAU_RADIUS) Laufen(ctx, k, i, bau.X, bau.Y, weg: false, sprint: false, jetzt);
+        if (ChebZumBau(n.PosX, n.PosY, bau.X, bau.Y, bau.Art) > BAU_RADIUS) Laufen(ctx, k, i, bau.X, bau.Y, weg: false, sprint: false, jetzt);
         else { k.AktZielGesetzt[i] = true; k.AktZielX[i] = bau.X; k.AktZielY[i] = bau.Y; }
         return true;
     }
@@ -1162,24 +1213,34 @@ public static partial class Module
         return t;
     }
 
+    // Alle Kacheln eines Baus zurück (BauKachelZurueck je Kachel); geänderte Kacheln landen in aenderungen.
+    private static void BauKachelnZurueck(ReducerContext ctx, uint mapId, short x, short y, byte art, long jetzt,
+        List<(int Idx, byte Boden)> aenderungen)
+    {
+        for (int b = 0; b < BauBreite(art); b++)
+        {
+            var t = BauKachelZurueck(ctx, mapId, (short)(x + b), y, art, jetzt);
+            if (t != null) aenderungen.Add((x + b + y * WELT_BREITE, t.Value.Boden));
+        }
+    }
+
     // Ende von OekoKarte: Baue, deren Gruppe kein lebendes Mitglied mehr hat, zerfallen sofort; Baue,
-    // deren Kachel der Editor übermalt hat, verfallen nur (die Gruppe sucht sich einen neuen).
+    // deren Kachel der Editor übermalt hat, verfallen (die Gruppe sucht sich einen neuen) - beim Langhaus
+    // wird die nicht übermalte Hälfte wieder zu Gras.
     private static void BaueVerfallen(ReducerContext ctx, KartenZustand k, long jetzt)
     {
         List<ulong>? weg = null;
+        List<(int Idx, byte Boden)>? aenderungen = null;
         foreach (var (gid, bau) in k.Baue)
         {
             bool gruppeLebt = k.Gruppen.TryGetValue(gid, out var g) && g.Anzahl > 0;
-            bool kachelIstBau = bau.Art < NPC_ARTEN
-                && k.Boeden[bau.X + bau.Y * WELT_BREITE] == (byte)NPC_VERHALTEN[bau.Art].BauBoden;
-            if (gruppeLebt && kachelIstBau) continue;
+            if (gruppeLebt && BauIntakt(k.Boeden, bau.X, bau.Y, bau.Art)) continue;
             (weg ??= new()).Add(gid);
-            if (kachelIstBau)
-            {
-                var t = BauKachelZurueck(ctx, k.MapId, bau.X, bau.Y, bau.Art, jetzt);
-                if (t != null) BodenAendern(k, bau.X, bau.Y, t.Value.Boden);
-                if (bau.Art < NPC_ARTEN) Verhalten(k.MapId).BaueVerfallen[bau.Art]++;
-            }
+            aenderungen ??= new();
+            aenderungen.Clear();
+            BauKachelnZurueck(ctx, k.MapId, bau.X, bau.Y, bau.Art, jetzt, aenderungen);
+            foreach (var (idx, boden) in aenderungen) BodenAendern(k, idx % WELT_BREITE, idx / WELT_BREITE, boden);
+            if (aenderungen.Count > 0 && bau.Art < NPC_ARTEN) Verhalten(k.MapId).BaueVerfallen[bau.Art]++;
         }
         if (weg == null) return;
         foreach (var gid in weg) { k.Baue.Remove(gid); ctx.Db.Bau.GruppeId.Delete(gid); }
@@ -1195,8 +1256,7 @@ public static partial class Module
         foreach (var b in baue)
         {
             ctx.Db.Bau.GruppeId.Delete(b.GruppeId);
-            var t = BauKachelZurueck(ctx, mapId, b.X, b.Y, b.Art, jetzt);
-            if (t != null) aenderungen.Add((b.X + b.Y * WELT_BREITE, t.Value.Boden));
+            BauKachelnZurueck(ctx, mapId, b.X, b.Y, b.Art, jetzt, aenderungen);
         }
         BodenCachePatchen(ctx, mapId, aenderungen);
     }
@@ -1977,13 +2037,13 @@ public static partial class Module
             vz.PaarungBereit[npc.Art]++;
             ulong gid = k.Zustand[i].GruppeId;
             if (gid == 0 || !k.Baue.TryGetValue(gid, out var bau)) { vz.PaarungOhneBau[npc.Art]++; continue; }
-            if (Cheb(npc.PosX, npc.PosY, bau.X, bau.Y) > BAU_RADIUS) { vz.PaarungNichtAmBau[npc.Art]++; continue; }
+            if (ChebZumBau(npc.PosX, npc.PosY, bau.X, bau.Y, bau.Art) > BAU_RADIUS) { vz.PaarungNichtAmBau[npc.Art]++; continue; }
 
             int partner = -1;
-            foreach (int j in k.Raster.Umgebung(bau.X, bau.Y, BAU_RADIUS))
+            foreach (int j in k.Raster.Umgebung(bau.X, bau.Y, BAU_RADIUS + BauBreite(bau.Art) - 1))
             {
                 if (j == i || k.Tot[j] || k.Zustand[j].GruppeId != gid) continue;
-                if (Cheb(k.Npcs[j].PosX, k.Npcs[j].PosY, bau.X, bau.Y) > BAU_RADIUS) continue;
+                if (ChebZumBau(k.Npcs[j].PosX, k.Npcs[j].PosY, bau.X, bau.Y, bau.Art) > BAU_RADIUS) continue;
                 if (!Fortpflanzungsbereit(p, k.Zustand[j], jetzt)) continue;
                 partner = j;
                 break;
@@ -2201,7 +2261,7 @@ public static partial class Module
         if (!EditorAuthorized(ctx)) return;
         if (ctx.Db.WorldMeta.MapId.Find(mapId) == null) return;
         if (x < 0 || x >= WELT_BREITE || y < 0 || y >= WELT_HOEHE) return;
-        if (art >= NPC_ARTEN) return;
+        if (art >= NPC_ARTEN) throw new Exception($"Unbekannte NPC-Art {art} (Server kennt {NPC_ARTEN} Arten - Modul veraltet?).");
 
         // verteilt: zufälliges Alter/Hunger (wie früher beim Kartenspawn) - sonst altern Editor-Tiere im
         // Gleichschritt und sterben alle in derselben Minute (Insel-Versuch).
@@ -2216,7 +2276,7 @@ public static partial class Module
         if (!EditorAuthorized(ctx)) return;
         if (ctx.Db.WorldMeta.MapId.Find(mapId) == null) return;
         if (x < 0 || x >= WELT_BREITE || y < 0 || y >= WELT_HOEHE) return;
-        if (art >= NPC_ARTEN) return;
+        if (art >= NPC_ARTEN) throw new Exception($"Unbekannte NPC-Art {art} (Server kennt {NPC_ARTEN} Arten - Modul veraltet?).");
         int n = Math.Clamp((int)anzahl, 1, 12);
 
         long jetzt = SimJetzt(ctx);

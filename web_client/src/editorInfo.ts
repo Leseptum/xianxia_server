@@ -32,6 +32,7 @@ export const ERNAEHRUNG_NAMEN = ["keine", "Pflanzen", "Fleisch", "Allesfresser"]
 export const NPC_ART_FARBEN = [
   "#ffd23f", // Hase: gelb
   "#e01e2d", // Wolf: rot
+  "#ff4fd8", // Mensch: magenta
 ];
 
 export type Form = "kreis" | "dreieck";

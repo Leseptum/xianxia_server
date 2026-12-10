@@ -17,6 +17,7 @@ Technische Details stehen in `CLAUDE.md`, die Versuchsprotokolle in `../versuche
 | Nov 2026 | Phaser-Spielclient (`client/`, Draufsicht, 64×64-Kacheln), Spawn-im-Wasser-Fix |
 | 20.11.–01.12. | NPC-Ökologie: Hunger/Jagd/Fortpflanzung, Rudel/Herden, Sippen mit Siedlungen, Kampf gegen Spieler, Ruf, Spieluhr mit Zeitraffer, Gehege-Versuche |
 | 07.12. | Alle Arten außer Hase und Wolf entfernt (Tiger, Menschen samt Sippen/Siedlungen/Ruf, Fabelwesen) – auf der offenen Karte „test0.5“ wuchsen Wanderer/Räuber auf ~20.000, alle Raubtiere verhungerten |
+| 10.12. | Menschen zurück, erstmal nur als Familien mit Langhaus (2×1 auf Gras, über das Bau-System) – noch keine Sippen, Siedlungen oder Handel |
 
 ### Was das Spiel heute kann
 
@@ -28,7 +29,7 @@ Technische Details stehen in `CLAUDE.md`, die Versuchsprotokolle in `../versuche
 
 **Welt**
 - 256×256-Karten aus Höhen-Rauschen, 6 Biome, mehrere Karten parallel
-- 2 NPC-Arten: Hase (Herden, Pflanzenfresser) und Wolf (Rudel, jagt Hasen) – die übrigen 7 Arten und die Sippen wurden am 07.12.2026 entfernt
+- 3 NPC-Arten: Hase (Herden, Pflanzenfresser), Wolf (Rudel, jagt Hasen) und Mensch (Familien mit Langhaus, Allesfresser, jagt Hasen) – die übrigen Arten und die Sippen wurden am 07.12.2026 entfernt, Menschen kamen am 10.12.2026 ohne Sippen zurück
 - Verhalten als Daten (`NPC_VERHALTEN`): Wahrnehmung, Beute/Bedrohung, Sprint/Ausdauer, Hunger aus Körpermasse, Fortpflanzung, Baue (Revier), Gruppen
 - Jede Kachel hat Biom (Generatorwert) und Boden (Begehbarkeit, Ressourcen); Kräuter wachsen nach, abgegrastes Gras wird Erde und erholt sich (seit 07.12.2026, vorher Ebene → Strand)
 
@@ -140,6 +141,7 @@ Spieler-Kernschleife sein – und die Welt liefert die Rohstoffe dafür (Kräute
 
 - [x] ~~Gehege-Versuche für Tiger, Fabelwesen, Sippen~~ – Arten am 07.12.2026 entfernt
 - [ ] Ganze offene Karte (ohne Gehege) über mehrere Stunden: Bleiben Hase und Wolf erhalten?
+- [ ] Menschen (seit 10.12.2026) im Gehege/auf der offenen Karte beobachten: Wächst die Zahl der Familien unbegrenzt (nur Gras-Platz und Kräuter bremsen), verdrängen sie die Wölfe über die Hasen? Stellschrauben: `BauAbstand` 6, `ReproCooldownS` 900, `TeilenAb` 7
 - [ ] Kleine Populationen absichern (Gebiet 9/6 starben nach Stunden doch aus) – z. B. Zuwanderung vom Kartenrand oder seltener Neu-Spawn bei Aussterben
 - [ ] Performance: Ziel festlegen (z. B. ≤ 300 ms bei normaler Kartenbelegung); Positions-Schreiben der NPCs reduzieren (nur sichtbare/bewegte), um Tick und Commitlog zu entlasten
 - [ ] Entscheidung: Welche NPC-Dichte wollen wir auf einer Spielkarte? (Davon hängen Tick-Budget und Zeitraffer ab)

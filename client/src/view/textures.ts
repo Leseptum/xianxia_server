@@ -11,7 +11,7 @@ export const TEXTURES = {
   ring: "ring",
 } as const;
 
-export const BODEN_COUNT = 10; // Boden-Enum in Lib.cs: Wasser..Wolfsbau = 0..9
+export const BODEN_COUNT = 11; // Boden-Enum in Lib.cs: Wasser..Langhaus = 0..10
 
 // 1 px Rand + 2 px Abstand zwischen den Tiles im Tileset, damit lineares Texture-Filtering bei
 // gebrochenem Zoom keine Farbe des Nachbar-Tiles in den Rand blutet.
@@ -130,6 +130,29 @@ function drawBodenDetail(
     case BODEN.WOLFSBAU:
       speckle(4, "rgba(15,60,25,0.6)", 5, 3); // Wurzeln/Unterholz
       hole(0.3, 0.2);
+      break;
+    case BODEN.LANGHAUS: {
+      // Ein Langhaus liegt auf zwei Kacheln nebeneinander: das Dach läuft links und rechts bis an die
+      // Kachelkante, so ergeben zwei gleiche Kacheln ein durchgehendes Dach.
+      const oben = oy + h * 0.14;
+      const first = oy + h * 0.46;
+      const traufe = oy + h * 0.8;
+      ctx.fillStyle = "rgba(60,110,40,0.5)"; // Gras vor/hinter dem Haus
+      ctx.fillRect(ox, oy, w, oben - oy);
+      ctx.fillRect(ox, traufe, w, oy + h - traufe);
+      ctx.fillStyle = "#8a5a2e"; // hintere Dachfläche (Stroh im Schatten)
+      ctx.fillRect(ox, oben, w, first - oben);
+      ctx.fillStyle = "#b07a3c"; // vordere Dachfläche
+      ctx.fillRect(ox, first, w, traufe - first);
+      ctx.fillStyle = "rgba(70,40,15,0.45)"; // Strohlagen
+      for (let i = 1; i < 4; i++) ctx.fillRect(ox, Math.round(first + ((traufe - first) * i) / 4), w, 1);
+      ctx.fillStyle = "#5a3618"; // First und Traufe
+      ctx.fillRect(ox, Math.round(first) - 1, w, 2);
+      ctx.fillRect(ox, Math.round(traufe) - 1, w, 2);
+      ctx.fillStyle = "rgba(30,18,8,0.85)"; // Tür in der Traufseite
+      ctx.fillRect(Math.round(ox + w * 0.42), Math.round(traufe), Math.round(w * 0.16), Math.round(h * 0.12));
+      break;
+    }
   }
 }
 

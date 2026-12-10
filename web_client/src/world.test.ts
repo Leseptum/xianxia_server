@@ -42,7 +42,7 @@ describe("isWalkableBoden", () => {
   });
 
   it("allows every other Boden", () => {
-    for (const b of [BODEN.SAND, BODEN.GRAS, BODEN.WALDBODEN, BODEN.SCHNEE, BODEN.SCHLAMM, BODEN.ERDE, BODEN.HASENBAU, BODEN.WOLFSBAU]) {
+    for (const b of [BODEN.SAND, BODEN.GRAS, BODEN.WALDBODEN, BODEN.SCHNEE, BODEN.SCHLAMM, BODEN.ERDE, BODEN.HASENBAU, BODEN.WOLFSBAU, BODEN.LANGHAUS]) {
       expect(isWalkableBoden(b)).toBe(true);
     }
   });

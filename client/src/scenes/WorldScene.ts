@@ -20,8 +20,9 @@ const CAMERA_OFFSET_Y = 20;
 // Farben wie web_client (eigener Spieler gelb, andere magenta, NPCs nach Art).
 const LOCAL_STYLE: EntityStyle = { texture: TEXTURES.player, tint: 0xffd23c, ring: 0xffd23c, depthBias: 0.5 };
 const REMOTE_STYLE: EntityStyle = { texture: TEXTURES.player, tint: 0xc850dc };
+const NPC_ART_MENSCH = 2; // NpcArt.Mensch: menschliche Figur statt Tier
 const npcStyle = (art: number): EntityStyle => ({
-  texture: TEXTURES.creature,
+  texture: art === NPC_ART_MENSCH ? TEXTURES.player : TEXTURES.creature,
   tint: Phaser.Display.Color.HexStringToColor(NPC_FARBEN[art] ?? "#ffffff").color,
 });
 

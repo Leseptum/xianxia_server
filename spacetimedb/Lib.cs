@@ -37,9 +37,10 @@ public static partial class Module
         Schlamm   = 6,
         Erde      = 7, // kahlgefressenes Gras, wird wieder Gras (BodenErholen)
         Hasenbau  = 8, // von einer Hasenherde auf Gras gegraben (Npcs.cs, Tabelle Bau)
-        Wolfsbau  = 9  // von einem Wolfsrudel auf Waldboden gegraben
+        Wolfsbau  = 9, // von einem Wolfsrudel auf Waldboden gegraben
+        Langhaus  = 10 // von einer Menschenfamilie auf Gras gebaut, 2x1 Kacheln (NpcVerhalten.BauBreite)
     }
-    private const byte BODEN_MAX = (byte)Boden.Wolfsbau; // höchster gültiger Boden-Wert
+    private const byte BODEN_MAX = (byte)Boden.Langhaus; // höchster gültiger Boden-Wert
 
     // Boden, mit dem eine Kachel eines Bioms angelegt wird (Init/KarteSpeichern), indiziert nach Biom.
     private static readonly byte[] BODEN_FUER_BIOM =

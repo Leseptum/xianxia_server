@@ -432,7 +432,22 @@ public static partial class Module
     public static void NpcProfileAbgleichen(ReducerContext ctx)
     {
         if (!EditorAuthorized(ctx)) throw new Exception("Nicht als Editor angemeldet.");
+        ProfileSchreiben(ctx);
+    }
 
+    // Modulspeicher: nach jedem Publish leer, also gleicht der erste NpcTick die Profile ab - sonst
+    // fehlte eine neue Art im Editor, bis er neu geladen wird (er zeigte dann "unsterblich").
+    private static bool PROFILE_ABGEGLICHEN;
+
+    private static void ProfileAbgleichenEinmal(ReducerContext ctx)
+    {
+        if (PROFILE_ABGEGLICHEN) return;
+        ProfileSchreiben(ctx);
+        PROFILE_ABGEGLICHEN = true;
+    }
+
+    private static void ProfileSchreiben(ReducerContext ctx)
+    {
         for (byte art = 0; art < NPC_ARTEN; art++)
         {
             var p = NPC_VERHALTEN[art];

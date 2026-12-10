@@ -69,7 +69,13 @@ const BODEN_NAMES: Record<number, string> = {
   [BODEN.ERDE]: "Erde",
   [BODEN.HASENBAU]: "Hasenbau",
   [BODEN.WOLFSBAU]: "Wolfsbau",
+  [BODEN.LANGHAUS]: "Langhaus",
 };
+
+/** Boden des Baus je NpcArt (NPC_VERHALTEN[art].BauBoden) und seine Breite in Kacheln ab Bau.x. */
+const BAU_BODEN = [BODEN.HASENBAU, BODEN.WOLFSBAU, BODEN.LANGHAUS];
+const BAU_BREITE = [1, 1, 2];
+const istBauBoden = (boden: number) => (BAU_BODEN as readonly number[]).includes(boden);
 
 /** Terrain-Pinsel: Boden + Ressourcen. Das Biom malt der Editor nicht (Generatorwert). */
 type Pinsel = Omit<Tile, "biom">;
@@ -92,8 +98,8 @@ let draggingPlayerId: bigint | null = null;
 let hoverNpcId: bigint | null = null;
 let hoverPlayerId: bigint | null = null;
 let followSelection = false;
-/** Linien von jedem Tier zum Bau seiner Gruppe: nur Wölfe (Standard), alle Tiere oder aus. */
-type BauLinien = "woelfe" | "alle" | "aus";
+/** Linien von jedem Tier zum Bau seiner Gruppe: nur Wölfe (Standard), nur Menschen, alle oder aus. */
+type BauLinien = "woelfe" | "menschen" | "alle" | "aus";
 let bauLinien: BauLinien = (localStorage.getItem("editor.bauLinien") as BauLinien | null) ?? "woelfe";
 
 let worldGrid: WorldGrid | null = null;
@@ -143,8 +149,8 @@ function buildPalette(): void {
   const palette = document.getElementById("boden-palette")!;
   for (const bodenKey of Object.keys(BODEN_NAMES)) {
     const boden = Number(bodenKey);
-    // Baue graben die Tiere selbst (Tabelle Bau); ein gemalter Bau hätte keine Gruppe und zerfiele nie.
-    if (boden === BODEN.HASENBAU || boden === BODEN.WOLFSBAU) continue;
+    // Baue/Langhäuser bauen die NPCs selbst (Tabelle Bau); ein gemalter Bau hätte keine Gruppe und zerfiele nie.
+    if (istBauBoden(boden)) continue;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "boden-swatch";
@@ -755,7 +761,8 @@ function drawBauLinien(): void {
   if (bauLinien === "aus") return;
   const baue = baueDerKarte();
   if (baue.size === 0) return;
-  const zeigt = (art: number) => bauLinien === "alle" || art === 1; // NpcArt.Wolf
+  const zeigt = (art: number) =>
+    bauLinien === "alle" || (bauLinien === "woelfe" && art === 1) || (bauLinien === "menschen" && art === 2);
   const c = ctx!;
   const mitte = (v: number) => v * scale + scale / 2;
   // Ein Pfad pro Art: tausende einzelne stroke()-Aufrufe wären zu langsam.
@@ -767,10 +774,10 @@ function drawBauLinien(): void {
       const bau = baue.get(npc.gruppeId);
       if (!bau) continue;
       c.moveTo(mitte(npc.posX), mitte(npc.posY));
-      c.lineTo(mitte(bau.x), mitte(bau.y));
+      c.lineTo(mitte(bau.x) + ((BAU_BREITE[bau.art] ?? 1) - 1) * scale * 0.5, mitte(bau.y));
     }
     c.strokeStyle = npcFarbe(art);
-    c.globalAlpha = art === 1 ? 0.7 : 0.35;
+    c.globalAlpha = art === 0 ? 0.35 : 0.7;
     c.lineWidth = 1;
     c.stroke();
     c.globalAlpha = 1;
@@ -780,16 +787,18 @@ function drawBauLinien(): void {
     if (!zeigt(bau.art)) continue;
     c.strokeStyle = npcFarbe(bau.art);
     c.lineWidth = 2;
-    c.strokeRect(mitte(bau.x) - r / 2 - 1, mitte(bau.y) - r / 2 - 1, r + 2, r + 2);
+    const breite = ((BAU_BREITE[bau.art] ?? 1) - 1) * scale; // Langhaus: Rahmen über beide Kacheln
+    c.strokeRect(mitte(bau.x) - r / 2 - 1, mitte(bau.y) - r / 2 - 1, r + 2 + breite, r + 2);
   }
 }
 
 /** Wer wohnt im Bau auf (x, y)? Für die Hover-Zeile. */
 function bauBewohner(x: number, y: number): string {
   for (const bau of connection!.db.bau.iter()) {
-    if (bau.mapId !== currentMapId || bau.x !== x || bau.y !== y) continue;
+    if (bau.mapId !== currentMapId || bau.y !== y || x < bau.x || x >= bau.x + (BAU_BREITE[bau.art] ?? 1)) continue;
     let anzahl = 0;
     for (const npc of connection!.db.npc.iter()) if (npc.mapId === currentMapId && npc.gruppeId === bau.gruppeId) anzahl++;
+    if (bau.art === 2) return `Langhaus der Familie #${bau.gruppeId}, ${anzahl} ${anzahl === 1 ? "Mensch" : "Menschen"}`;
     return `Bau der Gruppe #${bau.gruppeId}, ${anzahl} ${anzahl === 1 ? "Tier" : "Tiere"}`;
   }
   return "ohne Gruppe (im Editor gemalt)";
@@ -800,7 +809,7 @@ function bauBeschreibung(gruppeId: bigint): string {
   if (gruppeId === 0n) return "keiner (Einzelgänger pflanzen sich nicht fort)";
   const bau = connection!.db.bau.GruppeId.find(gruppeId);
   if (!bau) return "noch keiner - die Gruppe sucht einen Bauplatz";
-  return `${BODEN_NAMES[bau.art === 1 ? BODEN.WOLFSBAU : BODEN.HASENBAU]} bei (${bau.x}, ${bau.y})`;
+  return `${BODEN_NAMES[BAU_BODEN[bau.art] ?? BODEN.HASENBAU]} bei (${bau.x}, ${bau.y})`;
 }
 
 function drawNpcs(): void {
@@ -1181,7 +1190,7 @@ function updateHover(): void {
   const t = worldGrid.getTile(tile.x, tile.y);
   if (t) {
     text += ` - ${BODEN_NAMES[t.boden] ?? `Boden ${t.boden}`} (Biom ${BIOM_NAMES[t.biom] ?? t.biom}) | Kräuter ${t.kraeuter}, Spirit Stones ${t.spiritStones}, Holz ${t.holz}, Erz ${t.erz}`;
-    if (t.boden === BODEN.HASENBAU || t.boden === BODEN.WOLFSBAU) text += ` | ${bauBewohner(tile.x, tile.y)}`;
+    if (istBauBoden(t.boden)) text += ` | ${bauBewohner(tile.x, tile.y)}`;
   }
   line.textContent = text;
 
@@ -1346,8 +1355,10 @@ function npcDetailHtml(npc: NpcRow): string {
         `hungrig ab ${formatDauer(profil.hungrigNachS)}, verhungert ab ${formatDauer(profil.verhungertNachS)}`
     );
     html += balken(anteil, profil.hungrigNachS / verhungert, klasse);
-  } else {
+  } else if (profil) {
     html += zeile("Hunger", "braucht keine Nahrung");
+  } else {
+    html += zeile("Hunger", "Profil fehlt (Server kennt die Art noch nicht?)");
   }
 
   if (profil && profil.lebensdauerS > 0) {
@@ -1356,8 +1367,10 @@ function npcDetailHtml(npc: NpcRow): string {
       `${formatDauer(e.alterS)} von ${formatDauer(profil.lebensdauerS)} ${e.erwachsen ? "(erwachsen)" : `(erwachsen ab ${formatDauer(profil.erwachsenAbS)})`}`
     );
     html += balken(e.alterS / profil.lebensdauerS, profil.erwachsenAbS / profil.lebensdauerS, e.alterS > profil.lebensdauerS ? "krit" : "");
-  } else {
+  } else if (profil) {
     html += zeile("Alter", `${formatDauer(e.alterS)} (unsterblich)`);
+  } else {
+    html += zeile("Alter", `${formatDauer(e.alterS)} (Profil fehlt)`);
   }
 
   let ausdauer = name(AUSDAUER_NAMEN, e.ausdauer);

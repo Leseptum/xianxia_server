@@ -31,6 +31,7 @@ export const BODEN = {
   WASSER: 0, SAND: 1, GRAS: 2, WALDBODEN: 3, FELS: 4, SCHNEE: 5, SCHLAMM: 6, ERDE: 7,
   HASENBAU: 8, // von Hasen auf Gras gegraben (Npcs.cs: Bau), zerfällt, wenn die Herde ausstirbt
   WOLFSBAU: 9, // von Wölfen auf Waldboden gegraben
+  LANGHAUS: 10, // von einer Menschenfamilie auf Gras gebaut, 2x1 Kacheln (Bau.x und Bau.x + 1)
 } as const;
 export type Boden = (typeof BODEN)[keyof typeof BODEN];
 
@@ -45,6 +46,7 @@ const BODEN_FARBEN: Record<number, [number, number, number]> = {
   [BODEN.ERDE]: [146, 104, 64],
   [BODEN.HASENBAU]: [176, 140, 84],
   [BODEN.WOLFSBAU]: [92, 66, 44],
+  [BODEN.LANGHAUS]: [168, 84, 52],
 };
 
 export function bodenRgb(boden: number): [number, number, number] {
