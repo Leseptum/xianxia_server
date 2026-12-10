@@ -17,7 +17,7 @@ using System.Collections.Generic;
 // gestaffelt, damit keine Lastspitzen entstehen):
 //   jeder Tick: Wahrnehmen -> Fliehen / Jagen+Angreifen / Fressen / Annähern / Wandern
 //   TOD_TAKT, GRUPPEN_TAKT, FORTPFLANZUNG_TAKT: gestaffelt pro NPC
-//   NACHWACHS_TAKT, ERHOLUNG_TAKT: für alle Karten
+//   jeder Tick, nur fällige Zeilen (Index auf FaelligAbUs): Nachwachsen, Erde -> Gras
 // OekoTick (5 s echte Zeit): nur noch Spieler-Regeneration - Spieler leben in echter Zeit.
 //
 // Interner Zustand (Hunger, Alter, Sprint, Cooldowns) liegt in der privaten Tabelle
@@ -37,21 +37,27 @@ public static partial class Module
     // Takte in Ticks (= Sekunden Spielzeit).
     private const int  TOD_TAKT           = 5;   // Verhungern/Altersschwäche prüfen
     private const int  GRUPPEN_TAKT       = 10;  // Gruppenbildung
-    private const int  NACHWACHS_TAKT     = 15;  // fällige Kräuter/Holz
     private const int  FORTPFLANZUNG_TAKT = 30;  // Paarung (jede Prüfung mit erfüllten Bedingungen zeugt Nachwuchs)
-    private const int  ERHOLUNG_TAKT      = 60;  // kahlgefressene Erde -> Gras
 
     private const ushort NPC_ANGRIFF_SCHADEN    = 15;   // Spieler -> NPC (Reducer Angreifen)
     private const int    NPC_ANGRIFF_REICHWEITE = 1;    // Tschebyschew, = 8 Nachbarfelder
-    private const int    PARTNER_RADIUS         = 3;
+    private const int    BAU_RADIUS             = 2;    // "am Bau": so nah (Tschebyschew) müssen beide Partner am Bau stehen
+    private const int    BAUSUCHE_VERSUCHE      = 16;   // Zufallskandidaten pro Bauplatzsuche (plus die eigene Kachel)
+    private const long   BAUZIEL_S              = 120;  // so lange gilt ein gewählter Bauplatz, dann neu suchen
+    private const long   BAUSUCHE_PAUSE_S       = 10;   // nichts gefunden: so lange normal weiterleben, dann neu suchen
     private const int    WALD_SICHT             = 2;  // Deckung: Beute im Wald sehen Jäger erst aus so vielen Feldern
     private const int    FUTTER_SUCHRADIUS      = 3;
-    private const long   NACHWACHS_S            = 120;  // pro Ressourceneinheit und Kachel (Holz)
+    private const long   NACHWACHS_S            = 120;  // pro Ressourceneinheit und Kachel (Holz) ...
+    private const long   NACHWACHS_STREUUNG_S   = 15;   // ... plus 0-15 s Zufall (NachwachsFaellig)
     private const double KRAEUTER_NACHWACHS_CHANCE = 0.25; // Kräuter wachsen nur bei jedem 4. fälligen Nachwachsen -> ~480 s pro Einheit
     private const long   ERDE_ERHOLUNG_S        = 1800; // so lange nach dem Kahlfressen wird Erde wieder Gras
     private const float  ALTERSTOD_CHANCE       = 0.2f; // pro Prüfung (TOD_TAKT) ab Erreichen der Lebensdauer
     private const float  ERWACHSEN_ANTEIL       = 0.1f; // Anteil der Lebensdauer bis zur Fortpflanzungsfähigkeit
     private const int    RASTER_ZELLE           = 8;    // Kantenlänge einer Rasterzelle in Kacheln
+    private const int    UMWEG_KNOTEN_MAX       = 4000;  // A*-Knoten pro Umwegsuche (~ein 60x60-Feld um den NPC) ...
+    private const int    UMWEG_BUDGET_TICK      = 40000; // ... und pro Karte und Tick; danach wartet der NPC einen Tick
+    private const int    UMWEG_ZIEL_TOLERANZ    = 3;     // gespeicherter Umweg gilt weiter, solange das Ziel so wenig wandert (Beute, Gruppenmitte)
+    private const long   KEIN_WEG_S             = 10;    // kein Weg gefunden: so lange nicht erneut suchen
     private const int    GRUPPEN_RADIUS         = 4;    // weiter weg vom Gruppenmittelpunkt -> zurück zur Gruppe
     private const int    ALARM_RADIUS           = 8;    // so weit reagieren Gruppenmitglieder auf einen Angreifer
     private const long   ALARM_S                = 15;   // so lange bleibt ein Angreifer "Feind" der Gruppe
@@ -69,19 +75,12 @@ public static partial class Module
 
     private static readonly ushort[] NPC_HP = { 20, 40 }; // Hase, Wolf
 
-    // Spawnchance einer Herde/eines Rudels pro Kachel, indiziert nach Biom-Byte (Generatorwert; begehbar
-    // muss zusätzlich der Boden sein). Wasser/Berg immer 0
-    // (unbegehbar), Schnee vorerst ebenfalls 0 (Tuning-Entscheidung, keine Begehbarkeitsregel).
-    // Werte = frühere Gesamtchance × Tier-Anteil des Bioms, so bleibt die Tierdichte wie vor dem
-    // Entfernen der übrigen Arten (07.12.2026).
-    private static readonly float[] NPC_SPAWN_CHANCE = { 0f, 0.0012f, 0.0024f, 0.006f, 0f, 0f, 0.0004f, 0.002f };
-
     // Obergrenzen fürs Nachwachsen, nach Boden-Byte (Wasser, Sand, Gras, Waldboden, Fels, Schnee,
-    // Schlamm, Erde). Erde: keine Kräuter - kahlgefressenes Gras (KraeuterFressen), wird nach
+    // Schlamm, Erde, Hasenbau, Wolfsbau). Erde: keine Kräuter - kahlgefressenes Gras (KraeuterFressen), wird nach
     // ERDE_ERHOLUNG_S wieder Gras. Sand: Werte der früheren Wüste (1 Kraut, kein Holz), gilt jetzt
-    // auch am Strand. Die Startmengen würfelt der Kartengenerator (Kartengenerator.cs) je Biom.
-    private static readonly byte[] KRAEUTER_MAX = { 0, 1, 2, 8, 2, 0, 6, 0 };
-    private static readonly byte[] HOLZ_MAX     = { 0, 0, 2, 6, 2, 0, 1, 2 };
+    // auch am Strand. Baue: nichts. Die Startmengen würfelt der Kartengenerator (Kartengenerator.cs) je Biom.
+    private static readonly byte[] KRAEUTER_MAX = { 0, 1, 2, 8, 2, 0, 6, 0, 0, 0 };
+    private static readonly byte[] HOLZ_MAX     = { 0, 0, 2, 6, 2, 0, 1, 2, 0, 0 };
 
     // ---------------------------------------------------------------- Enums & Profile
 
@@ -119,16 +118,18 @@ public static partial class Module
         public int        ErholungS;           // ... danach so lange erschöpft (nur 1 Feld/Tick)
         public ushort     Schaden;             // pro Angriff auf andere NPCs
         public float      Masse;               // kg (fiktiv) - daraus HungrigNachS/VerhungertNachS (MitStoffwechsel)
-        public float      SpawnGewicht;        // relative Häufigkeit beim Kartenspawn
+        public float      SpawnGewicht;        // ungenutzt seit 10.12.2026 (Karten starten ohne NPCs), bleibt fürs NpcProfil-Schema
         public int        HungrigNachS;        // ab dann wird aktiv Futter gesucht (berechnet)
         public int        VerhungertNachS;     // ab dann stirbt der NPC (berechnet, 0 = nie)
         public int        LebensdauerS;        // ab dann droht Alterstod (0 = unsterblich)
         public int        ReproCooldownS;
         public byte       Wurfgroesse;         // 0 = pflanzt sich nicht fort
         public int        RissBonusS;          // pro gefressener Beute so viele s Cooldown gutgeschrieben, unter den Essern geteilt (0 = aus)
-        public int        DichteMax;           // so viele Artgenossen in DichteRadius: keine Fortpflanzung (0 = aus)
-        public int        DichteRadius;        // Umkreis für DichteMax (Tschebyschew)
-        public byte       GruppeMin, GruppeMax; // Rudel/Herde beim Spawn; 0/1 = Einzelgänger
+        public Boden      GraebtAuf;           // auf diesem Boden gräbt eine Gruppe ihren Bau ...
+        public Boden      BauBoden;            // ... und so wird die Kachel dann (Hasenbau/Wolfsbau)
+        public int        BauAbstand;          // Mindestabstand (Tschebyschew) zu anderen Bauen derselben Art - Reviergröße
+        public byte       GruppeMin, GruppeMax; // GruppeMax > 1 = Herdenart; unter GruppeMin schließt sie sich anderen an (GruppenBilden)
+        public byte       TeilenAb;            // so groß geworden, spaltet sich die Gruppe (RudelTeilen); beitreten nur darunter
         public bool       GreiftSpielerAn;     // hungrig: Spieler zählen als Beute
     }
 
@@ -149,8 +150,10 @@ public static partial class Module
             SprintSchritte = 2, SprintDauerS = 4, ErholungS = 8, Schaden = 0,
             Masse = 2f, SpawnGewicht = 6f, LebensdauerS = 900,
             ReproCooldownS = 180, Wurfgroesse = 2, // 60 s: +40 %/min; 120 s: 10.000 Hasen in 20 Spielmin (Tick 5 s); 300 s / 1 Junges: nur Ersatz
-            DichteMax = 10, DichteRadius = 5, // Hasendeckel: im Gedränge kein Nachwuchs, nur am Rand - die Population breitet sich aus statt sich zu stapeln (17.000 Hasen ohne)
-            GruppeMin = 3, GruppeMax = 5 },
+            // Nachwuchs nur im Hasenbau auf Gras (Ebene), Baue mindestens 5 Felder auseinander. Ersetzt die
+            // frühere Dichtebremse (10 Hasen in 5 Feldern: kein Nachwuchs; 17.000 Hasen ohne jede Bremse).
+            GraebtAuf = Boden.Gras, BauBoden = Boden.Hasenbau, BauAbstand = 5,
+            GruppeMin = 3, GruppeMax = 5, TeilenAb = 6 },
         // Wolf (1): jagt Hasen, fürchtet nichts.
         new NpcVerhalten { WandertBeiLeerlauf = true, WanderChance = 0.05f, Wahrnehmungsradius = 6,
             BeuteMaske = Maske(NpcArt.Hase), BedrohungMaske = 0,
@@ -161,10 +164,14 @@ public static partial class Module
             // gefressene Hase bringt 200 s (im Rudel geteilt). Einzelwolf mit Riss alle 100 s: alle ~600 s ein Wurf.
             // Vorher fester Cooldown 600 s / Wurf 2: Rudel wuchsen auf 700 Wölfe, fraßen alle Gehege leer, verhungerten.
             ReproCooldownS = 1800, RissBonusS = 200, Wurfgroesse = 2,
-            // Revier: ab 6 anderen Wölfen in 20 Feldern kein Nachwuchs (~24 pro 80x80-Gehege). Ohne schwang
-            // die Kopplung über Beute zu stark: bis 117 Wölfe pro Gehege, Hasen ausgerottet, Wölfe verhungert.
-            DichteMax = 6, DichteRadius = 20,
-            GruppeMin = 3, GruppeMax = 4,
+            // Revier: Nachwuchs nur im Wolfsbau auf Waldboden, Baue mindestens 20 Felder auseinander. Vorher
+            // Dichtebremse 6 Wölfe in 20 Feldern - ohne Bremse schwang die Kopplung über Beute zu stark (bis 117
+            // Wölfe pro Gehege, Hasen ausgerottet, Wölfe verhungert); mit ihr stauten sich die Wölfe beim
+            // Abwandern an der Küste und vermehrten sich nicht mehr (08.12.2026).
+            GraebtAuf = Boden.Waldboden, BauBoden = Boden.Wolfsbau, BauAbstand = 20,
+            // Teilung erst ab 8 (vorher über 4): bei Rudeln von 4-5 war am Bau zu selten ein zweites
+            // paarungsbereites Mitglied, die Wölfe starben wiederholt aus (08.12.2026).
+            GruppeMin = 3, GruppeMax = 4, TeilenAb = 8,
             GreiftSpielerAn = false }, // Rudel verteidigen sich gegen Spieler (Alarm), jagen sie aber nicht
     });
 
@@ -194,6 +201,9 @@ public static partial class Module
         public short  PosY;
         public ushort Hp;
         public ushort HpMaximum;
+        // Spiegel von NpcZustand.GruppeId für den Editor (Linien Tier -> Bau); maßgeblich bleibt
+        // NpcZustand, ZustandSpeichern gleicht ab. Angehängt mit Default, damit die DB migriert.
+        [SpacetimeDB.Default(0UL)] public ulong GruppeId;
     }
 
     // Nicht Public: interner Simulationszustand, eine Zeile pro Npc (gleiche NpcId). Alle
@@ -216,12 +226,13 @@ public static partial class Module
     }
 
     // Nicht Public: Kacheln, deren Kräuter/Holz abgeerntet wurden, mit Fälligkeit des nächsten
-    // Nachwachsens. Hält das Nachwachsen auf die tatsächlich betroffenen Kacheln beschränkt.
+    // Nachwachsens. Hält das Nachwachsen auf die tatsächlich betroffenen Kacheln beschränkt; der
+    // Index auf FaelligAbUs lässt jeden Tick nur die fälligen Zeilen lesen (RessourcenNachwachsen).
     [SpacetimeDB.Table(Accessor = "Nachwuchs")]
     public partial struct Nachwuchs
     {
         [PrimaryKey] public ulong TileId;
-        public long FaelligAbUs;
+        [SpacetimeDB.Index.BTree] public long FaelligAbUs;
     }
 
     // Nicht Public: durch Überweidung zu Erde gewordene Kacheln - werden zum Fälligkeitszeitpunkt
@@ -230,7 +241,7 @@ public static partial class Module
     public partial struct Erholung
     {
         [PrimaryKey] public ulong TileId;
-        public long FaelligAbUs;
+        [SpacetimeDB.Index.BTree] public long FaelligAbUs; // jeden Tick nur fällige Zeilen (BodenErholen)
     }
 
     // Nicht Public: aus Erde erholtes Gras (BodenErholen). Es verödet erst wieder, wenn seine Kräuter
@@ -240,6 +251,20 @@ public static partial class Module
     public partial struct Schonung
     {
         [PrimaryKey] public ulong TileId;
+    }
+
+    // Der Bau einer Gruppe (Herde/Rudel). Nur dort pflanzt sie sich fort. Die Kachel trägt
+    // den Boden des Baus (Hasenbau/Wolfsbau); die Gruppe gräbt ihn selbst (BauSuchen), er zerfällt sofort
+    // wieder zu Gras/Waldboden, sobald die Gruppe kein lebendes Mitglied mehr hat (BaueVerfallen).
+    // Public, damit der Editor Baue und die zugehörigen Tiere (Npc.GruppeId) zeigen kann.
+    [SpacetimeDB.Table(Accessor = "Bau", Public = true)]
+    public partial struct Bau
+    {
+        [PrimaryKey] public ulong GruppeId;
+        [SpacetimeDB.Index.BTree] public uint MapId;
+        public byte  Art;
+        public short X;
+        public short Y;
     }
 
     // Nicht Public: Terrain-Version pro Karte, bei jeder Boden- oder Kräuteränderung erhöht.
@@ -333,6 +358,19 @@ public static partial class Module
     // Aktuelle Spielzeit für Reducer außerhalb des Ticks (Editor, Spielerangriff).
     private static long SimJetzt(ReducerContext ctx) => UhrLesen(ctx).ZeitUs;
 
+    // ---------------------------------------------------------------- Messpunkte
+
+    // Ist der laufende NpcTick ein Messtick? Modulspeicher, wird am Anfang jedes Ticks neu gesetzt.
+    // Stopwatch liefert in WASM keine brauchbaren Werte, aber der Host stempelt jede Logzeile mit
+    // echter Uhrzeit: die Abstände zwischen "NpcTick Start", den Messpunkten und "NpcTick Ende"
+    // sind die Laufzeiten der Phasen (scripts/tick_phasen.py, Gesamtdauer scripts/tick_dauer.sh).
+    private static bool MESSTICK;
+
+    private static void Messpunkt(string name)
+    {
+        if (MESSTICK) Log.Info($"NpcTick Messpunkt {name}");
+    }
+
     // Gestaffelter Takt: ein NPC kommt in jedem takt-ten Tick dran, verschiedene NPCs in verschiedenen.
     private static bool ImTakt(ulong npcId, ulong tick, int takt) => (npcId + tick) % (ulong)takt == 0;
 
@@ -404,6 +442,7 @@ public static partial class Module
     private static void KartenSpeicherVergessen(uint mapId)
     {
         TERRAIN_CACHE.Remove(mapId);
+        LANDSTUECKE.Remove(mapId);
         OEKO_ZAEHLER.Remove(mapId);
         LETZTE_VERLAUFSMINUTE.Remove(mapId);
         VERHALTEN_ZAEHLER.Remove(mapId);
@@ -497,15 +536,14 @@ public static partial class Module
         TERRAIN_CACHE[mapId] = new TerrainCacheEintrag { Version = version, Boeden = boeden, Kraeuter = kraeuter };
     }
 
-    // Alle ERHOLUNG_TAKT Ticks: kahlgefressene Erde, deren Erholungszeit um ist, wird wieder Gras (ohne
+    // Jeden Tick: kahlgefressene Erde, deren Erholungszeit um ist, wird wieder Gras (ohne
     // Kräuter, die wachsen danach normal nach) und bleibt geschont (Schonung), bis es einmal voll ist.
     // Hat der Editor die Kachel inzwischen umgestaltet, verfällt der Eintrag nur.
-    private static void BodenErholen(ReducerContext ctx, long jetzt)
+    // Rückgabe: Zahl der fälligen Zeilen (für die Messpunkte).
+    private static int BodenErholen(ReducerContext ctx, long jetzt)
     {
-        var faellig = new List<Erholung>();
-        foreach (var e in ctx.Db.Erholung.Iter())
-            if (e.FaelligAbUs <= jetzt) faellig.Add(e);
-        if (faellig.Count == 0) return;
+        var faellig = new List<Erholung>(ctx.Db.Erholung.FaelligAbUs.Filter(new Bound<long>(long.MinValue, jetzt)));
+        if (faellig.Count == 0) return 0;
 
         var proKarte = new Dictionary<uint, List<(int Idx, byte Boden)>>();
         foreach (var e in faellig)
@@ -522,6 +560,7 @@ public static partial class Module
             liste.Add((t.X + t.Y * WELT_BREITE, t.Boden));
         }
         foreach (var (mapId, liste) in proKarte) BodenCachePatchen(ctx, mapId, liste);
+        return faellig.Count;
     }
 
     // Gleiche Regel wie IstBegehbar (BodenBegehbar), nur aus dem Cache bzw. der Tick-lokalen Kopie.
@@ -623,12 +662,15 @@ public static partial class Module
         public int[]        ArtAnzahl = new int[NPC_ARTEN];
         public int          Lebend;
         public Dictionary<ulong, int>    IndexVonId = new();
-        public Dictionary<ulong, Gruppe> Gruppen = new();
+        public Dictionary<ulong, Gruppe> Gruppen = new();   // nur Gruppen mit lebenden Mitgliedern (NpcSterben pflegt Anzahl)
+        public Dictionary<ulong, (short X, short Y, byte Art)> Baue = new(); // GruppeId -> Bau (Tabelle Bau)
+        public int          UmwegBudget = UMWEG_BUDGET_TICK; // A*-Knoten, die in diesem Tick noch erlaubt sind
     }
 
     // Pro Tick aus den Mitgliedern berechnet: Mittelpunkt (Zusammenhalt) und Alarm (Verteidigung).
     private sealed class Gruppe
     {
+        public byte  Art;
         public int   Anzahl;
         public long  SummeX, SummeY;
         public ulong FeindNpcId, FeindSpielerId;
@@ -641,9 +683,11 @@ public static partial class Module
     {
         var npcs = new List<Npc>(ctx.Db.Npc.MapId.Filter(mapId));
         if (npcs.Count == 0) return null;
+        Messpunkt($"laden_npc K{mapId} ({npcs.Count})");
 
         var zustaende = new Dictionary<ulong, NpcZustand>();
         foreach (var z in ctx.Db.NpcZustand.MapId.Filter(mapId)) zustaende[z.NpcId] = z;
+        Messpunkt($"laden_zustand K{mapId}");
 
         int n = npcs.Count;
         var k = new KartenZustand
@@ -686,7 +730,7 @@ public static partial class Module
             var zi = k.Zustand[i];
             if (zi.GruppeId != 0)
             {
-                if (!k.Gruppen.TryGetValue(zi.GruppeId, out var g)) k.Gruppen[zi.GruppeId] = g = new Gruppe();
+                if (!k.Gruppen.TryGetValue(zi.GruppeId, out var g)) k.Gruppen[zi.GruppeId] = g = new Gruppe { Art = npc.Art };
                 g.Anzahl++;
                 g.SummeX += npc.PosX;
                 g.SummeY += npc.PosY;
@@ -698,6 +742,8 @@ public static partial class Module
                 }
             }
         }
+        foreach (var b in ctx.Db.Bau.MapId.Filter(mapId)) k.Baue[b.GruppeId] = (b.X, b.Y, b.Art);
+        Messpunkt($"laden_aufbau K{mapId}");
         return k;
     }
 
@@ -709,15 +755,23 @@ public static partial class Module
         return liste;
     }
 
-    private static void ZustandSpeichern(ReducerContext ctx, KartenZustand k)
+    // Rückgabe (geschriebene Npc-Zeilen, NpcZustand-Updates, NpcZustand-Inserts) - für die Messpunkte.
+    private static (int Npc, int Zustand, int Neu) ZustandSpeichern(ReducerContext ctx, KartenZustand k)
     {
+        int npc = 0, zustand = 0, neu = 0;
         for (int i = 0; i < k.Npcs.Length; i++)
         {
             if (k.Tot[i]) continue;
-            if (k.NpcGeaendert[i]) ctx.Db.Npc.NpcId.Update(k.Npcs[i]);
-            if (k.ZustandNeu[i]) ctx.Db.NpcZustand.Insert(k.Zustand[i]);
-            else if (k.ZustandGeaendert[i]) ctx.Db.NpcZustand.NpcId.Update(k.Zustand[i]);
+            if (k.Npcs[i].GruppeId != k.Zustand[i].GruppeId)
+            {
+                k.Npcs[i].GruppeId = k.Zustand[i].GruppeId; // Gruppenwechsel, Teilung, Altbestand ohne Spiegel
+                k.NpcGeaendert[i] = true;
+            }
+            if (k.NpcGeaendert[i]) { ctx.Db.Npc.NpcId.Update(k.Npcs[i]); npc++; }
+            if (k.ZustandNeu[i]) { ctx.Db.NpcZustand.Insert(k.Zustand[i]); neu++; }
+            else if (k.ZustandGeaendert[i]) { ctx.Db.NpcZustand.NpcId.Update(k.Zustand[i]); zustand++; }
         }
+        return (npc, zustand, neu);
     }
 
     private static NpcZustand ZustandInitial(ReducerContext ctx, ulong npcId, uint mapId, byte art, long jetzt, bool verteilt,
@@ -772,7 +826,9 @@ public static partial class Module
             PosY      = y,
             Hp        = hp,
             HpMaximum = hp,
+            GruppeId  = gruendetGruppe ? 0 : gruppeId, // Gründer: eigene NpcId erst nach dem Insert bekannt
         });
+        if (gruendetGruppe) { npc.GruppeId = npc.NpcId; ctx.Db.Npc.NpcId.Update(npc); }
         ctx.Db.NpcZustand.Insert(ZustandInitial(ctx, npc.NpcId, mapId, art, jetzt, verteilt,
             gruendetGruppe ? npc.NpcId : gruppeId));
         return npc;
@@ -795,63 +851,14 @@ public static partial class Module
         if (npc.Art < NPC_ARTEN) k.ArtAnzahl[npc.Art]--;
         k.Raster.Entfernen(i, npc.PosX, npc.PosY);
         Freigeben(k.Belegt, npc.PosX, npc.PosY);
+        // Gruppengröße aktuell halten: Rudelteilung und Bauverfall (BaueVerfallen) lesen sie im selben Tick.
+        ulong gid = k.Zustand[i].GruppeId;
+        if (gid != 0 && k.Gruppen.TryGetValue(gid, out var g))
+        {
+            g.Anzahl--; g.SummeX -= npc.PosX; g.SummeY -= npc.PosY;
+            if (g.Anzahl <= 0) k.Gruppen.Remove(gid);
+        }
         NpcEntfernen(ctx, npc.NpcId);
-    }
-
-    // ---------------------------------------------------------------- Spawn
-
-    private static void NpcsPlatzieren(ReducerContext ctx, uint mapId)
-    {
-        long jetzt = SimJetzt(ctx);
-        var boeden = BodenKarte(ctx, mapId);
-        var belegt = BelegungLaden(ctx, mapId);
-        foreach (var tile in ctx.Db.WorldTile.MapId.Filter(mapId))
-        {
-            if (!BodenBegehbar(tile.Boden) || belegt[tile.X + tile.Y * WELT_BREITE] != 0) continue;
-
-            float chance = tile.BiomTyp < NPC_SPAWN_CHANCE.Length ? NPC_SPAWN_CHANCE[tile.BiomTyp] : 0f;
-            if (chance <= 0f || ctx.Rng.NextDouble() >= chance) continue;
-
-            byte art = ArtWuerfeln(ctx);
-            GruppeSpawnen(ctx, boeden, belegt, mapId, art, tile.X, tile.Y, jetzt);
-        }
-    }
-
-    // Einzelgänger oder - bei GruppeMax > 1 - ein Rudel/eine Herde um (x, y) herum.
-    private static void GruppeSpawnen(ReducerContext ctx, byte[] boeden, byte[] belegt, uint mapId, byte art, short x, short y, long jetzt)
-    {
-        var p = NPC_VERHALTEN[art];
-        Belegen(belegt, x, y);
-        if (p.GruppeMax <= 1)
-        {
-            NpcEinfuegen(ctx, mapId, art, x, y, jetzt, verteilt: true);
-            return;
-        }
-        var gruender = NpcEinfuegen(ctx, mapId, art, x, y, jetzt, verteilt: true, gruendetGruppe: true);
-        int groesse = ctx.Rng.Next(p.GruppeMin, p.GruppeMax + 1);
-        short px = x, py = y;
-        for (int m = 1; m < groesse; m++)
-        {
-            if (!ZufaelligerSchritt(ctx, boeden, belegt, px, py, out short mx, out short my)) break;
-            Belegen(belegt, mx, my);
-            NpcEinfuegen(ctx, mapId, art, mx, my, jetzt, verteilt: true, gruppeId: gruender.NpcId);
-            px = mx; py = my;
-        }
-    }
-
-    // Eine Art, gewichtet nach SpawnGewicht (viel mehr Hasen als Wölfe - gleichverteilt starteten
-    // Raubtiere weit über ihrer Nahrungsgrundlage).
-    private static byte ArtWuerfeln(ReducerContext ctx)
-    {
-        float summe = 0;
-        for (int a = 0; a < NPC_ARTEN; a++) summe += NPC_VERHALTEN[a].SpawnGewicht;
-        float r = (float)ctx.Rng.NextDouble() * summe;
-        for (int a = 0; a < NPC_ARTEN; a++)
-        {
-            r -= NPC_VERHALTEN[a].SpawnGewicht;
-            if (r < 0) return (byte)a;
-        }
-        return (byte)(NPC_ARTEN - 1);
     }
 
     // ---------------------------------------------------------------- NpcTick (1 s)
@@ -874,33 +881,46 @@ public static partial class Module
         long jetzt = uhr.ZeitUs;
         ulong tick = uhr.Tick;
 
-        // Etwa alle 30 s echter Zeit die Laufzeit messbar machen: Stopwatch liefert in WASM keine
-        // brauchbaren Werte, aber der Host stempelt jede Logzeile mit echter Uhrzeit - die
-        // Differenz zwischen "Start" und "Ende" ist die Tick-Dauer (scripts/tick_dauer.sh).
-        bool messen = tick % (30UL * Math.Max((byte)1, uhr.Faktor)) == 0;
-        if (messen) Log.Info("NpcTick Start");
+        // Etwa alle 30 s echter Zeit zwei aufeinanderfolgende Ticks vermessen (Messpunkt). Alle Ticks
+        // machen dieselbe Arbeit, seit Nachwachsen/Erholung jeden Tick laufen; zwei Stichproben glätten.
+        ulong messRest = tick % (30UL * Math.Max((byte)1, uhr.Faktor));
+        MESSTICK = messRest <= 1;
+        if (MESSTICK) Log.Info("NpcTick Start");
 
-        if (tick % NACHWACHS_TAKT == 0) RessourcenNachwachsen(ctx, jetzt);
-        if (tick % ERHOLUNG_TAKT == 0) BodenErholen(ctx, jetzt);
+        int nachgewachsen = RessourcenNachwachsen(ctx, jetzt);
+        Messpunkt($"nachwachsen ({nachgewachsen} fällig)");
+        int erholt = BodenErholen(ctx, jetzt);
+        Messpunkt($"erholung ({erholt} fällig)");
         int gesamt = 0;
         foreach (var map in ctx.Db.WorldMeta.Iter())
             gesamt += KarteTicken(ctx, map.MapId, jetzt, tick);
-        if (messen) Log.Info($"NpcTick Ende: {gesamt} NPCs");
+        if (MESSTICK) Log.Info($"NpcTick Ende: {gesamt} NPCs");
+        MESSTICK = false;
     }
 
     private static int KarteTicken(ReducerContext ctx, uint mapId, long jetzt, ulong tick)
     {
         var k = KarteLaden(ctx, mapId, jetzt);
-        if (k == null) return 0;
+        if (k == null)
+        {
+            BaueAufloesen(ctx, mapId); // letzte Tiere z. B. im Editor gelöscht: Baue zerfallen trotzdem
+            return 0;
+        }
         for (int i = 0; i < k.Npcs.Length; i++)
             if (!k.Tot[i]) NpcHandeln(ctx, k, i, jetzt);
+        Messpunkt($"handeln K{mapId}");
         VerhaltenZaehlen(k, jetzt);
+        Messpunkt($"verhalten_zaehlen K{mapId}");
         OekoKarte(ctx, k, jetzt, tick);
-        ZustandSpeichern(ctx, k);
+        var (npcGeschrieben, zustandGeschrieben, zustandNeu) = ZustandSpeichern(ctx, k);
+        Messpunkt($"speichern K{mapId} ({npcGeschrieben} npc, {zustandGeschrieben} zustand, {zustandNeu} neu)");
+        int terrain = k.BodenAenderungen.Count + k.KraeuterAenderungen.Count;
         TerrainAenderungenSpeichern(ctx, k);
+        Messpunkt($"terrain K{mapId} ({terrain} Änderungen)");
         EinblickeSchreiben(ctx, k, jetzt);
         // Einmal pro Spielminute Bestand loggen und in OekoVerlauf schreiben.
         if (NeueVerlaufsMinute(k.MapId, jetzt)) VerlaufSchreiben(ctx, k, jetzt);
+        Messpunkt($"einblick_verlauf K{mapId}");
         return k.Lebend;
     }
 
@@ -979,14 +999,13 @@ public static partial class Module
         // In Gruppen streift nur der Gründer, der Rest folgt über den Zusammenhalt.
         if (hungrig && p.WandertBeiLeerlauf && Streifzug(ctx, k, i, jetzt)) { k.Aktionen[i] = (byte)Aktion.Streifzug; return; }
 
-        // Paarungsbereit (also satt): aktiv auf einen ebenfalls bereiten Artgenossen zugehen.
-        // Vorher hingen Wölfe mit 600 s Cooldown fest, weil selten zwei Bereite in PARTNER_RADIUS standen.
-        if (Partnersuche(ctx, k, i, p, jetzt)) { k.Aktionen[i] = (byte)Aktion.Partnersuche; return; }
+        // Gruppe ohne Bau (frisch abgespalten, neu gebildet, Bau übermalt): alle Mitglieder ziehen zu
+        // einem freien Bauplatz, dort wird gegraben. Ersetzt das Abwandern aus dem Gedränge - das staute
+        // die Wölfe an der Küste, wo sie sich gegenseitig die Fortpflanzung sperrten (08.12.2026).
+        if (BauSuchen(ctx, k, i, p, jetzt)) { k.Aktionen[i] = (byte)Aktion.BauSuchen; return; }
 
-        // Paarungsbereit, aber im Gedränge (DichteMax): vom Schwerpunkt der Artgenossen weg ziehen,
-        // bis wieder Platz ist - Ausbreitung statt Warten (Lauf 11: Jungrudel blieben satt neben den
-        // Eltern, alle im Gedränge, Wölfe 2 h lang bei 8 pro Gehege; Hasen hockten in einer Ecke).
-        if (Abwandern(ctx, k, i, p, jetzt)) { k.Aktionen[i] = (byte)Aktion.Abwandern; return; }
+        // Paarungsbereit (also satt): zum eigenen Bau gehen und dort auf die Fortpflanzungsprüfung warten.
+        if (ZumBau(ctx, k, i, p, jetzt)) { k.Aktionen[i] = (byte)Aktion.ZumBau; return; }
 
         // Zusammenhalt: zu weit vom Gruppenmittelpunkt entfernt -> zurück zur Gruppe.
         var gid = k.Zustand[i].GruppeId;
@@ -1012,35 +1031,6 @@ public static partial class Module
         }
     }
 
-    // Mindestens DichteMax lebende Artgenossen (ohne sich selbst) in DichteRadius?
-    private static bool Gedraenge(KartenZustand k, int i, in NpcVerhalten p)
-        => Gedraenge(k, i, p, out _, out _);
-
-    // Wie oben, zählt aber alle und liefert ihren Schwerpunkt (nur gültig bei true).
-    private static bool Gedraenge(KartenZustand k, int i, in NpcVerhalten p, out int mitteX, out int mitteY)
-    {
-        var s = k.Npcs[i];
-        int anzahl = 0, radius = p.DichteRadius;
-        long summeX = 0, summeY = 0;
-        int cy1 = NpcRaster.Zy(s.PosY + radius), cx1 = NpcRaster.Zx(s.PosX + radius);
-        for (int cy = NpcRaster.Zy(s.PosY - radius); cy <= cy1; cy++)
-        for (int cx = NpcRaster.Zx(s.PosX - radius); cx <= cx1; cx++)
-        {
-            var zelle = k.Raster.Zelle(cx, cy);
-            if (zelle == null) continue;
-            for (int t = 0; t < zelle.Count; t++)
-            {
-                int j = zelle[t];
-                if (j == i || k.Tot[j] || k.Npcs[j].Art != s.Art) continue;
-                if (Cheb(k.Npcs[j].PosX, k.Npcs[j].PosY, s.PosX, s.PosY) > radius) continue;
-                anzahl++; summeX += k.Npcs[j].PosX; summeY += k.Npcs[j].PosY;
-            }
-        }
-        mitteX = anzahl > 0 ? (int)(summeX / anzahl) : s.PosX;
-        mitteY = anzahl > 0 ? (int)(summeY / anzahl) : s.PosY;
-        return anzahl >= p.DichteMax;
-    }
-
     // Gruppenmitglied, dessen Gründer noch führt? Dann folgt es über den Zusammenhalt.
     private static bool FolgtGruender(KartenZustand k, int i)
     {
@@ -1049,60 +1039,195 @@ public static partial class Module
             && !k.Tot[gruender] && k.Zustand[gruender].GruppeId == z.GruppeId;
     }
 
-    // Paarungsbereit im Gedränge: einen Schritt Richtung "weg vom Schwerpunkt der Artgenossen in
-    // DichteRadius". Jeden Tick neu - steht genug Abstand, greift Gedraenge nicht mehr und es endet.
-    // Nur Einzelgänger/Gründer, die Gruppe folgt über den Zusammenhalt.
-    private static bool Abwandern(ReducerContext ctx, KartenZustand k, int i, in NpcVerhalten p, long jetzt)
-    {
-        var s = k.Npcs[i];
-        if (p.DichteMax <= 0 || s.Art >= NPC_ARTEN) return false;
-        if (!Fortpflanzungsbereit(p, k.Zustand[i], jetzt) || FolgtGruender(k, i)) return false;
-        if (!Gedraenge(k, i, p, out int mx, out int my)) return false;
+    // ---------------------------------------------------------------- Baue
 
-        double dx = s.PosX - mx, dy = s.PosY - my, laenge = Math.Sqrt(dx * dx + dy * dy);
-        double winkel = laenge < 0.5 ? ctx.Rng.NextDouble() * Math.PI * 2 : Math.Atan2(dy, dx);
-        // Geradeaus, sonst leicht seitlich (Wand/Wasser im Weg).
-        for (int versuch = 0; versuch < 5; versuch++)
-        {
-            double w = winkel + (versuch == 0 ? 0 : (versuch % 2 == 1 ? 1 : -1) * ((versuch + 1) / 2) * Math.PI / 4);
-            int zx = s.PosX + (int)Math.Round(Math.Cos(w) * p.DichteRadius);
-            int zy = s.PosY + (int)Math.Round(Math.Sin(w) * p.DichteRadius);
-            if (zx < 0 || zy < 0 || zx >= WELT_BREITE || zy >= WELT_HOEHE) continue;
-            Laufen(ctx, k, i, zx, zy, weg: false, sprint: false, jetzt);
-            if (k.Npcs[i].PosX != s.PosX || k.Npcs[i].PosY != s.PosY) return true;
-        }
-        return false; // eingeklemmt: normales Verhalten (Zusammenhalt, Wandern)
+    // Gewählter Bauplatz je Gruppe ohne Bau (Modulspeicher wie RUDELZIELE - geht bei Publish/Rollback
+    // verloren, dann wird eben neu gesucht). X < 0: zuletzt nichts gefunden, bis BisUs nicht erneut suchen.
+    private static readonly Dictionary<ulong, (short X, short Y, long BisUs)> BAUZIELE = new();
+
+    private static void BauzieleAufraeumen(long jetzt)
+    {
+        List<ulong>? alt = null;
+        foreach (var e in BAUZIELE) if (e.Value.BisUs <= jetzt) (alt ??= new()).Add(e.Key);
+        if (alt != null) foreach (var gid in alt) BAUZIELE.Remove(gid);
     }
 
-    // Nächster ebenfalls paarungsbereiter Artgenosse in Wahrnehmungsweite: hingehen; steht er schon in
-    // PARTNER_RADIUS, stehen bleiben, bis die Fortpflanzungsprüfung (FORTPFLANZUNG_TAKT) greift.
-    // false = nicht bereit oder keiner in Sicht (dann normales Verhalten).
-    private static bool Partnersuche(ReducerContext ctx, KartenZustand k, int i, in NpcVerhalten p, long jetzt)
+    // Darf hier ein Bau dieser Art entstehen? Passender Boden und kein Bau derselben Art näher als
+    // BauAbstand - gelesen aus dem Boden-Array, so zählen auch frisch gegrabene Baue dieses Ticks.
+    private static bool BauplatzFrei(byte[] boeden, int x, int y, in NpcVerhalten p)
     {
-        var s = k.Npcs[i];
-        if (s.Art >= NPC_ARTEN || !Fortpflanzungsbereit(p, k.Zustand[i], jetzt)) return false;
-        if (p.DichteMax > 0 && Gedraenge(k, i, p)) return false; // hier gibt es ohnehin keinen Nachwuchs
-        int radius = p.Wahrnehmungsradius;
-        int beste = radius + 1, zx = 0, zy = 0;
-        int cy1 = NpcRaster.Zy(s.PosY + radius), cx1 = NpcRaster.Zx(s.PosX + radius);
-        for (int cy = NpcRaster.Zy(s.PosY - radius); cy <= cy1; cy++)
-        for (int cx = NpcRaster.Zx(s.PosX - radius); cx <= cx1; cx++)
+        if (x < 0 || x >= WELT_BREITE || y < 0 || y >= WELT_HOEHE) return false;
+        if (boeden[x + y * WELT_BREITE] != (byte)p.GraebtAuf) return false;
+        int r = p.BauAbstand - 1;
+        byte bau = (byte)p.BauBoden;
+        for (int yy = Math.Max(0, y - r); yy <= Math.Min(WELT_HOEHE - 1, y + r); yy++)
+        for (int xx = Math.Max(0, x - r); xx <= Math.Min(WELT_BREITE - 1, x + r); xx++)
+            if (boeden[xx + yy * WELT_BREITE] == bau) return false;
+        return true;
+    }
+
+    // Gruppe ohne Bau: Bauplatz wählen (eigene Kachel oder der nächste von BAUSUCHE_VERSUCHE Zufalls-
+    // kandidaten im Umkreis 3·BauAbstand, mindestens 16), alle Mitglieder laufen hin, wer ankommt, gräbt.
+    // Der Platz wird beim Graben erneut geprüft (inzwischen kann daneben ein anderer Bau entstanden sein).
+    private static bool BauSuchen(ReducerContext ctx, KartenZustand k, int i, in NpcVerhalten p, long jetzt)
+    {
+        var n = k.Npcs[i];
+        ulong gid = k.Zustand[i].GruppeId;
+        if (gid == 0 || p.Wurfgroesse == 0 || p.BauAbstand <= 0 || k.Baue.ContainsKey(gid)) return false;
+
+        if (!BAUZIELE.TryGetValue(gid, out var ziel) || ziel.BisUs <= jetzt)
         {
-            var zelle = k.Raster.Zelle(cx, cy);
-            if (zelle == null) continue;
-            for (int t = 0; t < zelle.Count; t++)
+            int besteX = -1, besteY = -1, besteDistanz = int.MaxValue;
+            if (BauplatzFrei(k.Boeden, n.PosX, n.PosY, p)) { besteX = n.PosX; besteY = n.PosY; besteDistanz = 0; }
+            int radius = Math.Max(3 * p.BauAbstand, 16);
+            for (int v = 0; v < BAUSUCHE_VERSUCHE && besteDistanz > 0; v++)
             {
-                int j = zelle[t];
-                if (j == i || k.Tot[j] || k.Npcs[j].Art != s.Art) continue;
-                int dist = Cheb(k.Npcs[j].PosX, k.Npcs[j].PosY, s.PosX, s.PosY);
-                if (dist >= beste || !Fortpflanzungsbereit(p, k.Zustand[j], jetzt)) continue;
-                beste = dist; zx = k.Npcs[j].PosX; zy = k.Npcs[j].PosY;
+                double winkel = ctx.Rng.NextDouble() * Math.PI * 2;
+                int d = ctx.Rng.Next(1, radius + 1);
+                int x = n.PosX + (int)Math.Round(Math.Cos(winkel) * d), y = n.PosY + (int)Math.Round(Math.Sin(winkel) * d);
+                int dist = Cheb(n.PosX, n.PosY, x, y);
+                if (dist >= besteDistanz || !BauplatzFrei(k.Boeden, x, y, p)) continue;
+                besteX = x; besteY = y; besteDistanz = dist;
+            }
+            if (besteX < 0)
+            {
+                BAUZIELE[gid] = (-1, -1, jetzt + BAUSUCHE_PAUSE_S * US_PRO_S);
+                return false;
+            }
+            ziel = ((short)besteX, (short)besteY, jetzt + BAUZIEL_S * US_PRO_S);
+            BAUZIELE[gid] = ziel;
+        }
+        if (ziel.X < 0) return false; // Suche ruht: normal weiterleben (Wandern bringt neue Kandidaten)
+
+        if (Cheb(n.PosX, n.PosY, ziel.X, ziel.Y) <= 1)
+        {
+            if (BauplatzFrei(k.Boeden, ziel.X, ziel.Y, p)) BauGraben(ctx, k, gid, n.Art, ziel.X, ziel.Y);
+            BAUZIELE.Remove(gid); // gegraben oder Platz inzwischen vergeben -> im nächsten Tick neu suchen
+            k.AktZielGesetzt[i] = true; k.AktZielX[i] = ziel.X; k.AktZielY[i] = ziel.Y;
+            return true;
+        }
+        Laufen(ctx, k, i, ziel.X, ziel.Y, weg: false, sprint: false, jetzt);
+        return true;
+    }
+
+    // Kachel wird zum Bau: Boden Hasenbau/Wolfsbau, Kräuter und Holz weg (Bau trägt nichts).
+    private static void BauGraben(ReducerContext ctx, KartenZustand k, ulong gid, byte art, short x, short y)
+    {
+        var p = NPC_VERHALTEN[art];
+        ulong tileId = WorldTileId(k.MapId, x, y);
+        var tile = ctx.Db.WorldTile.TileId.Find(tileId);
+        if (tile == null) return;
+        var t = tile.Value;
+        t.Boden = (byte)p.BauBoden;
+        t.KraeuterMenge = 0;
+        t.Holz = 0;
+        ctx.Db.WorldTile.TileId.Update(t);
+        ctx.Db.Nachwuchs.TileId.Delete(tileId);
+        ctx.Db.Erholung.TileId.Delete(tileId);
+        ctx.Db.Schonung.TileId.Delete(tileId);
+        BodenAendern(k, x, y, t.Boden);
+        int idx = x + y * WELT_BREITE;
+        if (k.Kraeuter[idx] != 0) KraeuterAendern(k, idx, 0);
+        ctx.Db.Bau.Insert(new Bau { GruppeId = gid, MapId = k.MapId, Art = art, X = x, Y = y });
+        k.Baue[gid] = (x, y, art);
+        Verhalten(k.MapId).BaueGegraben[art]++;
+    }
+
+    // Paarungsbereit und die Gruppe hat einen Bau: hingehen; steht der NPC schon in BAU_RADIUS, dort
+    // warten, bis die Fortpflanzungsprüfung (FORTPFLANZUNG_TAKT) greift.
+    private static bool ZumBau(ReducerContext ctx, KartenZustand k, int i, in NpcVerhalten p, long jetzt)
+    {
+        var n = k.Npcs[i];
+        if (n.Art >= NPC_ARTEN || !Fortpflanzungsbereit(p, k.Zustand[i], jetzt)) return false;
+        ulong gid = k.Zustand[i].GruppeId;
+        if (gid == 0 || !k.Baue.TryGetValue(gid, out var bau)) return false;
+        if (Cheb(n.PosX, n.PosY, bau.X, bau.Y) > BAU_RADIUS) Laufen(ctx, k, i, bau.X, bau.Y, weg: false, sprint: false, jetzt);
+        else { k.AktZielGesetzt[i] = true; k.AktZielX[i] = bau.X; k.AktZielY[i] = bau.Y; }
+        return true;
+    }
+
+    // Bau-Kachel zurück zum Boden, auf dem gegraben wurde - nur, wenn sie noch Bau ist (der Editor kann
+    // sie übermalt haben). Liefert die geänderte WorldTile-Zeile oder null; der Aufrufer pflegt den Cache.
+    private static WorldTile? BauKachelZurueck(ReducerContext ctx, uint mapId, short x, short y, byte art, long jetzt)
+    {
+        if (art >= NPC_ARTEN) return null;
+        var p = NPC_VERHALTEN[art];
+        ulong tileId = WorldTileId(mapId, x, y);
+        var tile = ctx.Db.WorldTile.TileId.Find(tileId);
+        if (tile == null || tile.Value.Boden != (byte)p.BauBoden) return null;
+        var t = tile.Value;
+        t.Boden = (byte)p.GraebtAuf;
+        ctx.Db.WorldTile.TileId.Update(t);
+        NachwachsenPlanen(ctx, tileId, jetzt); // Kräuter/Holz wachsen normal nach
+        return t;
+    }
+
+    // Ende von OekoKarte: Baue, deren Gruppe kein lebendes Mitglied mehr hat, zerfallen sofort; Baue,
+    // deren Kachel der Editor übermalt hat, verfallen nur (die Gruppe sucht sich einen neuen).
+    private static void BaueVerfallen(ReducerContext ctx, KartenZustand k, long jetzt)
+    {
+        List<ulong>? weg = null;
+        foreach (var (gid, bau) in k.Baue)
+        {
+            bool gruppeLebt = k.Gruppen.TryGetValue(gid, out var g) && g.Anzahl > 0;
+            bool kachelIstBau = bau.Art < NPC_ARTEN
+                && k.Boeden[bau.X + bau.Y * WELT_BREITE] == (byte)NPC_VERHALTEN[bau.Art].BauBoden;
+            if (gruppeLebt && kachelIstBau) continue;
+            (weg ??= new()).Add(gid);
+            if (kachelIstBau)
+            {
+                var t = BauKachelZurueck(ctx, k.MapId, bau.X, bau.Y, bau.Art, jetzt);
+                if (t != null) BodenAendern(k, bau.X, bau.Y, t.Value.Boden);
+                if (bau.Art < NPC_ARTEN) Verhalten(k.MapId).BaueVerfallen[bau.Art]++;
             }
         }
-        if (beste > radius) return false;
-        if (beste > PARTNER_RADIUS) Laufen(ctx, k, i, zx, zy, weg: false, sprint: false, jetzt);
-        else { k.AktZielGesetzt[i] = true; k.AktZielX[i] = (short)zx; k.AktZielY[i] = (short)zy; }
-        return true;
+        if (weg == null) return;
+        foreach (var gid in weg) { k.Baue.Remove(gid); ctx.Db.Bau.GruppeId.Delete(gid); }
+    }
+
+    // Außerhalb des Ticks (Karte geleert, Karte ohne NPCs): alle Baue der Karte zerfallen.
+    private static void BaueAufloesen(ReducerContext ctx, uint mapId)
+    {
+        var baue = new List<Bau>(ctx.Db.Bau.MapId.Filter(mapId));
+        if (baue.Count == 0) return;
+        long jetzt = SimJetzt(ctx);
+        var aenderungen = new List<(int Idx, byte Boden)>();
+        foreach (var b in baue)
+        {
+            ctx.Db.Bau.GruppeId.Delete(b.GruppeId);
+            var t = BauKachelZurueck(ctx, mapId, b.X, b.Y, b.Art, jetzt);
+            if (t != null) aenderungen.Add((b.X + b.Y * WELT_BREITE, t.Value.Boden));
+        }
+        BodenCachePatchen(ctx, mapId, aenderungen);
+    }
+
+    // Gruppen ab TeilenAb Tieren (Nachwuchs ist dazugekommen) teilen sich: die jüngere Hälfte zieht als neue
+    // Gruppe los - ihr ältestes Mitglied wird Gründer - und sucht sich einen eigenen Bau (BauSuchen).
+    // Der alte Bau bleibt bei der alten Gruppe.
+    private static void RudelTeilen(KartenZustand k)
+    {
+        List<ulong>? volle = null;
+        foreach (var (gid, g) in k.Gruppen)
+            if (g.Art < NPC_ARTEN && g.Anzahl >= NPC_VERHALTEN[g.Art].TeilenAb) (volle ??= new()).Add(gid);
+        if (volle == null) return;
+
+        var mitglieder = new Dictionary<ulong, List<int>>();
+        foreach (var gid in volle) mitglieder[gid] = new List<int>();
+        for (int i = 0; i < k.Npcs.Length; i++)
+            if (!k.Tot[i] && mitglieder.TryGetValue(k.Zustand[i].GruppeId, out var liste)) liste.Add(i);
+
+        var v = Verhalten(k.MapId);
+        foreach (var gid in volle)
+        {
+            var liste = mitglieder[gid];
+            liste.RemoveAll(j => k.Npcs[j].NpcId == gid); // der Gründer bleibt bei seiner Gruppe
+            liste.Sort((a, b) => k.Zustand[b].GeburtUs.CompareTo(k.Zustand[a].GeburtUs)); // jüngste zuerst
+            int gehen = (liste.Count + 1) / 2;
+            if (gehen < 1 || gehen > liste.Count) continue;
+            ulong neu = k.Npcs[liste[gehen - 1]].NpcId; // ältestes der Gehenden
+            for (int t = 0; t < gehen; t++) GruppeWechseln(k, liste[t], neu);
+            v.Teilungen[k.Npcs[liste[0]].Art]++;
+        }
     }
 
     // Läuft zum Streifzugziel in ZielX/ZielY, wählt bei Ankunft oder Blockade ein neues. Nur für
@@ -1288,14 +1413,228 @@ public static partial class Module
             }
         }
 
+        int stopp = betreten ? 0 : 1;
         for (int s = 0; s < schritte; s++)
         {
             var n = k.Npcs[i];
             int abstand = Cheb(n.PosX, n.PosY, zx, zy);
-            if (!weg && abstand <= (betreten ? 0 : 1)) break; // schon dran - nicht aufs Ziel treten
-            if (!SchrittRichtung(k.Boeden, k.Belegt, n.PosX, n.PosY, zx, zy, weg, out short nx, out short ny)) break;
+            if (!weg && abstand <= stopp) break; // schon dran - nicht aufs Ziel treten
+            short nx, ny;
+            bool geschafft = weg
+                ? SchrittRichtung(k.Boeden, k.Belegt, n.PosX, n.PosY, zx, zy, weg: true, out nx, out ny) // Flucht bleibt gierig
+                : SchrittMitUmweg(k, i, zx, zy, stopp, jetzt, out nx, out ny);
+            if (!geschafft) break;
             Bewegen(k, i, nx, ny);
         }
+    }
+
+    // ---------------------------------------------------------------- Umwege (A* nur bei Blockade)
+
+    // Ein gespeicherter Umweg pro NPC (Modulspeicher wie RUDELZIELE): Wegpunkte vom Start bis neben das
+    // Ziel. Pfad leer = es gibt keinen Weg (bis BisUs nicht erneut suchen).
+    private sealed class Umweg
+    {
+        public uint    MapId;
+        public short   ZielX, ZielY;
+        public short[] Pfad = Array.Empty<short>(); // x0, y0, x1, y1, ... (ohne Startfeld)
+        public int     Index;                       // nächster Wegpunkt (Paarindex)
+        public long    BisUs;
+    }
+    private static readonly Dictionary<ulong, Umweg> UMWEGE = new();
+
+    private static void UmwegeAufraeumen(long jetzt)
+    {
+        List<ulong>? alt = null;
+        foreach (var e in UMWEGE) if (e.Value.BisUs <= jetzt) (alt ??= new()).Add(e.Key);
+        if (alt != null) foreach (var id in alt) UMWEGE.Remove(id);
+    }
+
+    // Ein Schritt Richtung Ziel: gierig wie bisher (SchrittRichtung) - nur wenn das Gelände (Wasser, Fels)
+    // jeden verkürzenden Schritt versperrt, wird ein Umweg per A* gesucht und gespeichert; die folgenden
+    // Ticks laufen ihn ab. Versperren nur andere NPCs den Weg, wird gewartet (die ziehen meist weiter).
+    // Vorher blieben Tiere an Seeufern und Felsriegeln stehen: auf der offenen Karte (08.12.2026) steckten
+    // 9 % der Hasen auf dem Weg zum Bau und 15 % der Streifzüge so fest, obwohl ein Weg existierte.
+    private static bool SchrittMitUmweg(KartenZustand k, int i, int zx, int zy, int stopp, long jetzt, out short nx, out short ny)
+    {
+        var n = k.Npcs[i];
+        ulong id = n.NpcId;
+        var v = Verhalten(k.MapId);
+
+        if (UMWEGE.TryGetValue(id, out var u))
+        {
+            bool gilt = u.MapId == k.MapId && u.BisUs > jetzt && Cheb(u.ZielX, u.ZielY, zx, zy) <= UMWEG_ZIEL_TOLERANZ;
+            if (gilt && u.Pfad.Length == 0) { nx = n.PosX; ny = n.PosY; return false; } // kein Weg, Sperrzeit läuft
+            if (gilt)
+            {
+                // Bis zum ersten Wegpunkt vorspulen, der noch vor uns liegt (seitlich abgedrängt oder abgekürzt).
+                int letzter = u.Pfad.Length / 2 - 1;
+                for (int w = letzter; w >= u.Index; w--)
+                    if (Cheb(n.PosX, n.PosY, u.Pfad[2 * w], u.Pfad[2 * w + 1]) <= 1) { u.Index = w; break; }
+                while (u.Index <= letzter && n.PosX == u.Pfad[2 * u.Index] && n.PosY == u.Pfad[2 * u.Index + 1]) u.Index++;
+                if (u.Index <= letzter)
+                {
+                    int wx = u.Pfad[2 * u.Index], wy = u.Pfad[2 * u.Index + 1];
+                    if (Cheb(n.PosX, n.PosY, wx, wy) == 1 && Frei(k.Boeden, k.Belegt, wx, wy))
+                    {
+                        nx = (short)wx; ny = (short)wy; u.Index++;
+                        return true;
+                    }
+                    if (SchrittRichtung(k.Boeden, k.Belegt, n.PosX, n.PosY, wx, wy, weg: false, out nx, out ny)) return true;
+                    if (SchrittRichtung(k.Boeden, null, n.PosX, n.PosY, wx, wy, weg: false, out _, out _))
+                    {
+                        v.Blockiert[n.Art]++; // nur NPCs im Weg: warten
+                        return false;
+                    }
+                    // Gelände versperrt auch den Wegpunkt (Boden geändert, weit abgedrängt): neu planen.
+                }
+            }
+            UMWEGE.Remove(id);
+        }
+
+        if (SchrittRichtung(k.Boeden, k.Belegt, n.PosX, n.PosY, zx, zy, weg: false, out nx, out ny)) return true;
+        if (SchrittRichtung(k.Boeden, null, n.PosX, n.PosY, zx, zy, weg: false, out _, out _))
+        {
+            v.Blockiert[n.Art]++;
+            return false;
+        }
+
+        // Gelände versperrt den direkten Weg: Umweg suchen (Belegung ignoriert - NPCs ziehen weiter).
+        // Liegt kein Feld am Ziel im eigenen Landstück (Gruppenmitte im See, Bau hinter dem Meer), gibt es
+        // keinen Weg - ohne Suche; sonst lief A* jedes Mal sein ganzes Knotenbudget leer (Messung 08.12.2026:
+        // 400 erfolglose Suchen pro Spielminute fraßen ~90 % der Knoten, +70 % Zeit in "handeln").
+        if (!ZielImLandstueck(Landstuecke(k), n.PosX, n.PosY, zx, zy, stopp))
+        {
+            v.UmwegKeiner[n.Art]++;
+            UMWEGE[id] = new Umweg { MapId = k.MapId, ZielX = (short)zx, ZielY = (short)zy, BisUs = jetzt + KEIN_WEG_S * US_PRO_S };
+            return false;
+        }
+        if (k.UmwegBudget <= 0) return false; // Budget dieses Ticks verbraucht: nächsten Tick wieder
+        var pfad = UmwegSuchen(k, n.PosX, n.PosY, zx, zy, stopp, out int knoten);
+        k.UmwegBudget -= knoten;
+        v.UmwegKnoten[n.Art] += knoten;
+        if (pfad == null)
+        {
+            v.UmwegKeiner[n.Art]++;
+            UMWEGE[id] = new Umweg { MapId = k.MapId, ZielX = (short)zx, ZielY = (short)zy, BisUs = jetzt + KEIN_WEG_S * US_PRO_S };
+            return false;
+        }
+        v.UmwegGefunden[n.Art]++;
+        var neu = new Umweg { MapId = k.MapId, ZielX = (short)zx, ZielY = (short)zy, Pfad = pfad, Index = 0,
+                              BisUs = jetzt + (pfad.Length / 2 + 30) * US_PRO_S };
+        UMWEGE[id] = neu;
+        int ex = pfad[0], ey = pfad[1];
+        if (!Frei(k.Boeden, k.Belegt, ex, ey)) return false; // erster Wegpunkt gerade besetzt
+        nx = (short)ex; ny = (short)ey; neu.Index = 1;
+        return true;
+    }
+
+    // Zusammenhängende begehbare Landstücke je Karte (8er-Nachbarschaft, 0 = unbegehbar), Modulspeicher.
+    // Die Simulation ändert die Begehbarkeit nie (Gras, Erde, Baue sind alle begehbar) - neu berechnet wird
+    // nur nach Editor-Änderungen am Boden (LandstueckeVergessen) und nach einem Publish.
+    private static readonly Dictionary<uint, int[]> LANDSTUECKE = new();
+
+    private static void LandstueckeVergessen(uint mapId) => LANDSTUECKE.Remove(mapId);
+
+    private static int[] Landstuecke(KartenZustand k)
+    {
+        if (LANDSTUECKE.TryGetValue(k.MapId, out var stuecke)) return stuecke;
+        stuecke = new int[WELT_BREITE * WELT_HOEHE];
+        var stapel = new int[WELT_BREITE * WELT_HOEHE];
+        int nummer = 0;
+        for (int start = 0; start < stuecke.Length; start++)
+        {
+            if (stuecke[start] != 0 || !Begehbar(k.Boeden, start % WELT_BREITE, start / WELT_BREITE)) continue;
+            nummer++;
+            int oben = 0;
+            stapel[oben++] = start;
+            stuecke[start] = nummer;
+            while (oben > 0)
+            {
+                int feld = stapel[--oben];
+                int x = feld % WELT_BREITE, y = feld / WELT_BREITE;
+                for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int cx = x + dx, cy = y + dy;
+                    if ((dx == 0 && dy == 0) || !Begehbar(k.Boeden, cx, cy)) continue;
+                    int nf = cx + cy * WELT_BREITE;
+                    if (stuecke[nf] != 0) continue;
+                    stuecke[nf] = nummer;
+                    stapel[oben++] = nf;
+                }
+            }
+        }
+        LANDSTUECKE[k.MapId] = stuecke;
+        return stuecke;
+    }
+
+    // Liegt ein Feld höchstens stopp vom Ziel entfernt im selben Landstück wie der Start?
+    private static bool ZielImLandstueck(int[] stuecke, int sx, int sy, int zx, int zy, int stopp)
+    {
+        int eigenes = stuecke[sx + sy * WELT_BREITE];
+        if (eigenes == 0) return true; // steht auf Unbegehbarem (Editor): A* entscheiden lassen
+        for (int y = Math.Max(0, zy - stopp); y <= Math.Min(WELT_HOEHE - 1, zy + stopp); y++)
+        for (int x = Math.Max(0, zx - stopp); x <= Math.Min(WELT_BREITE - 1, zx + stopp); x++)
+            if (stuecke[x + y * WELT_BREITE] == eigenes) return true;
+        return false;
+    }
+
+    // Wiederverwendete Puffer der A*-Suche (eine Karte = 65.536 Felder). Stempel statt Leeren: ein Feld
+    // gilt als besucht, wenn sein Stempel zur laufenden Suche gehört.
+    private static readonly int[] ASTERN_STEMPEL = new int[WELT_BREITE * WELT_HOEHE];
+    private static readonly int[] ASTERN_G = new int[WELT_BREITE * WELT_HOEHE];
+    private static readonly int[] ASTERN_VON = new int[WELT_BREITE * WELT_HOEHE];
+    private static readonly int[] ASTERN_ZU = new int[WELT_BREITE * WELT_HOEHE]; // Stempel: schon expandiert
+    private static int ASTERN_LAUF;
+    private static readonly PriorityQueue<int, int> ASTERN_OFFEN = new();
+
+    // A* auf 8 Nachbarn, jeder Schritt kostet 1 (wie die Bewegung: diagonal = 1 Tick), Heuristik
+    // Tschebyschew (zulässig). Ziel erreicht, sobald ein Feld höchstens stopp vom Ziel entfernt ist.
+    // Höchstens UMWEG_KNOTEN_MAX Knoten; null = kein Weg in diesem Rahmen.
+    private static short[]? UmwegSuchen(KartenZustand k, int sx, int sy, int zx, int zy, int stopp, out int knoten)
+    {
+        knoten = 0;
+        if (++ASTERN_LAUF == int.MaxValue) { Array.Clear(ASTERN_STEMPEL); Array.Clear(ASTERN_ZU); ASTERN_LAUF = 1; }
+        int lauf = ASTERN_LAUF;
+        var offen = ASTERN_OFFEN;
+        offen.Clear();
+        int start = sx + sy * WELT_BREITE;
+        ASTERN_STEMPEL[start] = lauf; ASTERN_G[start] = 0; ASTERN_VON[start] = -1;
+        int h0 = Cheb(sx, sy, zx, zy);
+        offen.Enqueue(start, h0 * 1024 + h0); // f, bei Gleichstand das Feld näher am Ziel zuerst
+        while (offen.Count > 0 && knoten < UMWEG_KNOTEN_MAX)
+        {
+            int feld = offen.Dequeue();
+            if (ASTERN_ZU[feld] == lauf) continue; // veralteter Eintrag (Feld wurde billiger erreicht)
+            ASTERN_ZU[feld] = lauf;
+            int x = feld % WELT_BREITE, y = feld / WELT_BREITE;
+            int g = ASTERN_G[feld];
+            knoten++;
+            if (Cheb(x, y, zx, zy) <= stopp && feld != start)
+            {
+                int laenge = g;
+                var pfad = new short[2 * laenge];
+                for (int f = feld, w = laenge - 1; w >= 0; f = ASTERN_VON[f], w--)
+                {
+                    pfad[2 * w] = (short)(f % WELT_BREITE);
+                    pfad[2 * w + 1] = (short)(f / WELT_BREITE);
+                }
+                return pfad;
+            }
+            for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if (dx == 0 && dy == 0) continue;
+                int cx = x + dx, cy = y + dy;
+                if (!Begehbar(k.Boeden, cx, cy)) continue;
+                int nf = cx + cy * WELT_BREITE;
+                if (ASTERN_STEMPEL[nf] == lauf && ASTERN_G[nf] <= g + 1) continue;
+                ASTERN_STEMPEL[nf] = lauf; ASTERN_G[nf] = g + 1; ASTERN_VON[nf] = feld;
+                int h = Cheb(cx, cy, zx, zy);
+                offen.Enqueue(nf, (g + 1 + h) * 1024 + h);
+            }
+        }
+        return null;
     }
 
     private static void Bewegen(KartenZustand k, int i, short nx, short ny)
@@ -1611,11 +1950,16 @@ public static partial class Module
             }
         }
 
+        Messpunkt($"oeko_tod K{mapId}");
         GruppenBilden(k, tick);
+        RudelTeilen(k);
+        Messpunkt($"oeko_gruppen K{mapId}");
 
-        // Fortpflanzung: satt, erwachsen, Cooldown abgelaufen, Partner gleicher Art in der Nähe -
-        // geprüft alle FORTPFLANZUNG_TAKT Ticks pro NPC. Keine Populationsgrenzen - begrenzt wird nur
-        // über Nahrung (Kräuter, Beute) und die Dichtebremse. Nachwuchs entsteht auf Nachbarkacheln.
+        // Fortpflanzung: satt, erwachsen, Cooldown abgelaufen, am Bau der eigenen Gruppe und dort ein
+        // ebenfalls bereites Gruppenmitglied - geprüft alle FORTPFLANZUNG_TAKT Ticks pro NPC. Keine
+        // Populationsgrenzen - begrenzt wird über Nahrung (Kräuter, Beute) und den Platz für Baue
+        // (BauAbstand). Nachwuchs entsteht auf Nachbarkacheln und gehört zur Gruppe; wird sie dadurch
+        // so groß wie TeilenAb, teilt sie sich im nächsten Tick (RudelTeilen).
         for (int i = 0; i < n; i++)
         {
             if (k.Tot[i] || !ImTakt(k.Npcs[i].NpcId, tick, FORTPFLANZUNG_TAKT)) continue;
@@ -1631,13 +1975,15 @@ public static partial class Module
                 continue;
             }
             vz.PaarungBereit[npc.Art]++;
-            if (p.DichteMax > 0 && Gedraenge(k, i, p)) { vz.PaarungDichte[npc.Art]++; continue; }
+            ulong gid = k.Zustand[i].GruppeId;
+            if (gid == 0 || !k.Baue.TryGetValue(gid, out var bau)) { vz.PaarungOhneBau[npc.Art]++; continue; }
+            if (Cheb(npc.PosX, npc.PosY, bau.X, bau.Y) > BAU_RADIUS) { vz.PaarungNichtAmBau[npc.Art]++; continue; }
 
             int partner = -1;
-            foreach (int j in k.Raster.Umgebung(npc.PosX, npc.PosY, PARTNER_RADIUS))
+            foreach (int j in k.Raster.Umgebung(bau.X, bau.Y, BAU_RADIUS))
             {
-                if (j == i || k.Tot[j] || k.Npcs[j].Art != npc.Art) continue;
-                if (Cheb(k.Npcs[j].PosX, k.Npcs[j].PosY, npc.PosX, npc.PosY) > PARTNER_RADIUS) continue;
+                if (j == i || k.Tot[j] || k.Zustand[j].GruppeId != gid) continue;
+                if (Cheb(k.Npcs[j].PosX, k.Npcs[j].PosY, bau.X, bau.Y) > BAU_RADIUS) continue;
                 if (!Fortpflanzungsbereit(p, k.Zustand[j], jetzt)) continue;
                 partner = j;
                 break;
@@ -1645,21 +1991,12 @@ public static partial class Module
             if (partner < 0) continue;
             vz.PaarungPartner[npc.Art]++;
 
-            // Nachwuchs erbt die Gruppe der Mutter; ist die Gruppe auf das Doppelte ihrer
-            // Spawngröße angewachsen, gründet der Nachwuchs eine eigene (Gruppe spaltet sich).
-            ulong gid = k.Zustand[i].GruppeId;
-            bool abspalten = gid != 0 && k.Gruppen.TryGetValue(gid, out var gr) && gr.Anzahl >= p.GruppeMax * 2;
-            ulong neueGruppe = 0;
             for (int w = 0; w < p.Wurfgroesse; w++)
             {
                 if (!ZufaelligerSchritt(ctx, k.Boeden, k.Belegt, npc.PosX, npc.PosY, out short kx, out short ky)) break; // kein freies Nachbarfeld: kein (weiteres) Junges
                 Belegen(k.Belegt, kx, ky);
-                if (abspalten && neueGruppe == 0)
-                    neueGruppe = NpcEinfuegen(ctx, mapId, npc.Art, kx, ky, jetzt, verteilt: false, gruendetGruppe: true).NpcId;
-                else
-                    NpcEinfuegen(ctx, mapId, npc.Art, kx, ky, jetzt, verteilt: false,
-                        gruppeId: abspalten ? neueGruppe : gid);
-                if (!abspalten && gid != 0 && k.Gruppen.TryGetValue(gid, out var gw)) gw.Anzahl++;
+                NpcEinfuegen(ctx, mapId, npc.Art, kx, ky, jetzt, verteilt: false, gruppeId: gid);
+                if (k.Gruppen.TryGetValue(gid, out var gw)) gw.Anzahl++;
                 k.ArtAnzahl[npc.Art]++;
                 k.Lebend++;
                 Zaehlen(zaehler.Geboren, npc.Art);
@@ -1670,11 +2007,13 @@ public static partial class Module
             k.ZustandGeaendert[i] = true;
             k.ZustandGeaendert[partner] = true;
         }
+        BaueVerfallen(ctx, k, jetzt);
+        Messpunkt($"oeko_fortpflanzung K{mapId}");
     }
 
     // Gruppenbildung: Herdentiere (GruppeMax > 1) ohne Gruppe oder in einer Gruppe
-    // unter GruppeMin schließen sich der größten Gruppe ihrer Art in Sichtweite an, die noch unter
-    // GruppeMax liegt; zwei Einzelgänger gründen zusammen eine. So werden aus versprengten
+    // unter GruppeMin schließen sich der größten Gruppe ihrer Art in Sichtweite an, die mit ihnen
+    // noch unter TeilenAb bleibt; zwei Einzelgänger gründen zusammen eine. So werden aus versprengten
     // Überlebenden und einzeln (Editor) gesetzten Tieren wieder Rudel/Herden - mit Zusammenhalt,
     // gemeinsamem Alarm und geteilter Beute.
     private static void GruppenBilden(KartenZustand k, ulong tick)
@@ -1701,7 +2040,7 @@ public static partial class Module
                 int d = Cheb(o.PosX, o.PosY, n.PosX, n.PosY);
                 if (d > p.Wahrnehmungsradius) continue;
                 int groesse = GruppenGroesse(k, j);
-                if (groesse < eigene || groesse >= p.GruppeMax) continue; // nur zur größeren, nicht in volle
+                if (groesse < eigene || groesse + 1 >= p.TeilenAb) continue; // nur zur größeren, keine Teilung auslösen
                 if (groesse > besteGroesse || (groesse == besteGroesse && d < besteDistanz))
                 {
                     bester = j; besteGroesse = groesse; besteDistanz = d;
@@ -1739,7 +2078,7 @@ public static partial class Module
         }
         z.GruppeId = neu;
         k.ZustandGeaendert[i] = true;
-        if (!k.Gruppen.TryGetValue(neu, out var g)) k.Gruppen[neu] = g = new Gruppe();
+        if (!k.Gruppen.TryGetValue(neu, out var g)) k.Gruppen[neu] = g = new Gruppe { Art = n.Art };
         g.Anzahl++; g.SummeX += n.PosX; g.SummeY += n.PosY;
     }
 
@@ -1765,16 +2104,24 @@ public static partial class Module
     private static void NachwachsenPlanen(ReducerContext ctx, ulong tileId, long jetzt)
     {
         if (ctx.Db.Nachwuchs.TileId.Find(tileId) != null) return;
-        ctx.Db.Nachwuchs.Insert(new Nachwuchs { TileId = tileId, FaelligAbUs = jetzt + NACHWACHS_S * US_PRO_S });
+        ctx.Db.Nachwuchs.Insert(new Nachwuchs { TileId = tileId, FaelligAbUs = NachwachsFaellig(ctx, jetzt) });
     }
+
+    // Nächste Fälligkeit: NACHWACHS_S plus 0..NACHWACHS_STREUUNG_S Zufall. Ohne Streuung blieben
+    // gleichzeitig fällige Kacheln für immer im Gleichschritt (alter 15-Tick-Takt: jeder 15. Tick
+    // hatte Tausende fällige Kacheln, die übrigen fast keine). Im Mittel ~127 s - so viel wie früher
+    // mit der durchschnittlichen Verspätung durch den 15-Tick-Takt, das Nachwachstempo bleibt gleich.
+    private static long NachwachsFaellig(ReducerContext ctx, long jetzt) =>
+        jetzt + NACHWACHS_S * US_PRO_S + (long)(ctx.Rng.NextDouble() * NACHWACHS_STREUUNG_S * US_PRO_S);
 
     // Fällige Kacheln wachsen um je eine Einheit Holz nach, Kräuter nur mit KRAEUTER_NACHWACHS_CHANCE
     // (bis zum Maximum des Bodens).
-    private static void RessourcenNachwachsen(ReducerContext ctx, long jetzt)
+    // Jeden Tick, nur die fälligen Zeilen über den Index auf FaelligAbUs - früher alle 15 Ticks die
+    // ganze Tabelle (~25.000 Zeilen, 2.000-6.000 fällig), das war mit 0,2-0,5 s die größte Spitze im
+    // NpcTick. Rückgabe: Zahl der fälligen Zeilen (für die Messpunkte).
+    private static int RessourcenNachwachsen(ReducerContext ctx, long jetzt)
     {
-        var faellig = new List<Nachwuchs>();
-        foreach (var nw in ctx.Db.Nachwuchs.Iter())
-            if (nw.FaelligAbUs <= jetzt) faellig.Add(nw);
+        var faellig = new List<Nachwuchs>(ctx.Db.Nachwuchs.FaelligAbUs.Filter(new Bound<long>(long.MinValue, jetzt)));
 
         var proKarte = new Dictionary<uint, List<(int Idx, byte Menge)>>();
         foreach (var nw in faellig)
@@ -1798,11 +2145,12 @@ public static partial class Module
             if (geaendert) ctx.Db.WorldTile.TileId.Update(t);
 
             if (t.KraeuterMenge < maxK || t.Holz < maxH)
-                ctx.Db.Nachwuchs.TileId.Update(new Nachwuchs { TileId = nw.TileId, FaelligAbUs = jetzt + NACHWACHS_S * US_PRO_S });
+                ctx.Db.Nachwuchs.TileId.Update(new Nachwuchs { TileId = nw.TileId, FaelligAbUs = NachwachsFaellig(ctx, jetzt) });
             else
                 ctx.Db.Nachwuchs.TileId.Delete(nw.TileId);
         }
         foreach (var (mapId, liste) in proKarte) TerrainCachePatchen(ctx, mapId, null, liste);
+        return faellig.Count;
     }
 
     // ---------------------------------------------------------------- Reducer
@@ -1855,7 +2203,7 @@ public static partial class Module
         if (x < 0 || x >= WELT_BREITE || y < 0 || y >= WELT_HOEHE) return;
         if (art >= NPC_ARTEN) return;
 
-        // verteilt: zufälliges Alter/Hunger wie beim Kartenspawn - sonst altern Editor-Tiere im
+        // verteilt: zufälliges Alter/Hunger (wie früher beim Kartenspawn) - sonst altern Editor-Tiere im
         // Gleichschritt und sterben alle in derselben Minute (Insel-Versuch).
         NpcEinfuegen(ctx, mapId, art, x, y, SimJetzt(ctx), verteilt: true);
     }

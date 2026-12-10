@@ -4,6 +4,7 @@ import { isWalkableBoden, type WorldGrid } from "../world";
 import type { Point } from "../logic/projection";
 import { PredictedPosition, type Direction } from "../logic/movement";
 import { nearestInRange } from "../logic/combat";
+import { meditationsSchritt } from "../logic/meditation";
 import { Emitter } from "./emitter";
 import { errorMessage } from "./errors";
 
@@ -99,8 +100,27 @@ export class WorldSession {
     return true;
   }
 
-  collectQi(): void {
-    this.conn.reducers.qiSammeln({}).catch((exc) => this.notify(errorMessage(exc), "error"));
+  /**
+   * Meditieren: Qi sammeln, bis es voll ist (dann ein Hinweis), bei vollem Qi den Durchbruch
+   * versuchen (meditationsSchritt). Ein Knopf für beides.
+   */
+  async meditate(): Promise<void> {
+    const me = this.localPlayer;
+    if (!me) return;
+    if (meditationsSchritt(me.qi, me.qiMaximum) === "durchbruch") {
+      await this.breakthrough();
+      return;
+    }
+    try {
+      await this.conn.reducers.qiSammeln({});
+    } catch (exc) {
+      this.notify(errorMessage(exc), "error");
+      return;
+    }
+    const after = this.localPlayer;
+    if (after && meditationsSchritt(after.qi, after.qiMaximum) === "durchbruch") {
+      this.notify("Dein Qi ist voll - meditiere weiter, um den Durchbruch zu wagen.", "info");
+    }
   }
 
   /** Durchbruch-Versuch; das Ergebnis (Stufe gestiegen / Qi halbiert) wird als notice gemeldet. */

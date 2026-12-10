@@ -23,13 +23,13 @@ Technische Details stehen in `CLAUDE.md`, die Versuchsprotokolle in `../versuche
 **Spieler**
 - Registrieren/Login (SHA-256 clientseitig), Spawn auf dem nächsten begehbaren Feld
 - Bewegung Feld für Feld (serverseitig geprüft, 1 Feld pro Aufruf), Kollision mit Wasser/Berg
-- Qi sammeln (Knopf), Durchbruch (Stufe +1, Qi-Maximum ×1,5, +20 HP; Chancen 85/60/35/15/10 %)
+- Meditieren (ein Knopf): sammelt Qi, bei vollem Qi Durchbruch (Stufe +1, Qi-Maximum ×1,5, +20 HP; Chancen 85/60/35/15/10 %)
 - NPCs angreifen (ein angegriffener Wolf und sein Rudel wehren sich), HP, Tod → Respawn mit halbem Qi, langsame Regeneration
 
 **Welt**
 - 256×256-Karten aus Höhen-Rauschen, 6 Biome, mehrere Karten parallel
 - 2 NPC-Arten: Hase (Herden, Pflanzenfresser) und Wolf (Rudel, jagt Hasen) – die übrigen 7 Arten und die Sippen wurden am 07.12.2026 entfernt
-- Verhalten als Daten (`NPC_VERHALTEN`): Wahrnehmung, Beute/Bedrohung, Sprint/Ausdauer, Hunger aus Körpermasse, Fortpflanzung, Dichtebremse, Gruppen
+- Verhalten als Daten (`NPC_VERHALTEN`): Wahrnehmung, Beute/Bedrohung, Sprint/Ausdauer, Hunger aus Körpermasse, Fortpflanzung, Baue (Revier), Gruppen
 - Jede Kachel hat Biom (Generatorwert) und Boden (Begehbarkeit, Ressourcen); Kräuter wachsen nach, abgegrastes Gras wird Erde und erholt sich (seit 07.12.2026, vorher Ebene → Strand)
 
 **Werkzeuge**
@@ -69,6 +69,9 @@ Weitere Regeln aus früheren Läufen (Nov 2026):
 | Wölfe mit 600-s-Cooldown fanden selten einen bereiten Partner in der Nähe | `Partnersuche` |
 | Kartenweites Beute-pro-Jäger-Tor (`BEUTE_PRO_JAEGER`): Wölfe in einem Gehege fraßen es leer, weil ein anderes voller Hasen war | Tor entfernt, nur lokale Dichtebremse |
 | `FutterSuchen` las bis zu 48 `WorldTile` pro hungrigem Pflanzenfresser und Tick → 5,5-s-Ticks bei 6.000 NPCs | Terrain-Cache (danach 2 s) |
+| Offene Karte, 19 h (07./08.12.2026): Abwandern vom Artschwerpunkt staute die Wölfe an der Küste (65 % ≤ 3 Felder vom Wasser), sie sperrten sich gegenseitig die Fortpflanzung (48 von 54 Bereiten „gedränge“), Süden/Osten wolfsfrei | **Baue** statt Dichtebremse/Partnersuche/Abwandern: Nachwuchs nur am Bau der Gruppe (Hasenbau auf Gras, Wolfsbau auf Waldboden, Mindestabstand 5/20), volle Gruppen teilen sich, die Abgespaltenen graben einen neuen Bau |
+| Nur gieriger Schritt: 9 % der Hasen auf dem Weg zum Bau und 15 % der Streifzüge steckten an Seeufern/Felsriegeln fest, obwohl ein Weg existierte (Offline-Analyse 08.12.2026) | Umweg per A* nur bei Gelände-Blockade (`SchrittMitUmweg`), Weg wird gemerkt, Knotenbudget pro Tick |
+| Mit Bauen und Teilung über 4 Wölfen starben die Wölfe wiederholt aus (offene Karte 08.12.2026: ~110 → 0): im Rudel von 4–5 war am Bau selten ein zweites bereites Mitglied | Wolfsrudel teilen sich erst ab 8 (`TeilenAb`), Hasen weiter ab 6 |
 
 Lauf 12 (Endstand nach 300 Spielminuten): Hasen allein ~1.150–1.180 pro Gehege; Ebene mit 1 Rudel
 ~700 Hasen / 32–40 Wölfe, stabil; Wald mit Rudel ~1.070 / 28; **2 Rudel auf Ebene: komplett ausgestorben**;

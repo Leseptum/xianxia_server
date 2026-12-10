@@ -11,7 +11,7 @@ export const TEXTURES = {
   ring: "ring",
 } as const;
 
-export const BODEN_COUNT = 8; // Boden-Enum in Lib.cs: Wasser..Erde = 0..7
+export const BODEN_COUNT = 10; // Boden-Enum in Lib.cs: Wasser..Wolfsbau = 0..9
 
 // 1 px Rand + 2 px Abstand zwischen den Tiles im Tileset, damit lineares Texture-Filtering bei
 // gebrochenem Zoom keine Farbe des Nachbar-Tiles in den Rand blutet.
@@ -86,6 +86,14 @@ function drawBodenDetail(
     }
   };
 
+  // Eingang eines Baus: dunkle Ellipse etwas unter der Kachelmitte.
+  const hole = (rx: number, ry: number) => {
+    ctx.fillStyle = "rgba(25,15,8,0.85)";
+    ctx.beginPath();
+    ctx.ellipse(ox + w / 2, oy + h * 0.56, w * rx, h * ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
   switch (boden) {
     case BODEN.WASSER:
       speckle(5, "rgba(255,255,255,0.28)", 6, 1); // Wellen
@@ -114,6 +122,14 @@ function drawBodenDetail(
     case BODEN.ERDE:
       speckle(7, "rgba(90,60,30,0.55)", 3, 2); // Erdklumpen
       speckle(3, "rgba(120,160,70,0.35)", 1, 1); // letzte Halme
+      break;
+    case BODEN.HASENBAU:
+      speckle(8, "rgba(60,120,40,0.55)", 2, 1); // Gras rund um den Erdhügel
+      hole(0.2, 0.13);
+      break;
+    case BODEN.WOLFSBAU:
+      speckle(4, "rgba(15,60,25,0.6)", 5, 3); // Wurzeln/Unterholz
+      hole(0.3, 0.2);
   }
 }
 

@@ -1,5 +1,6 @@
 import { tables, type DbConnection } from "./module_bindings";
 import type {
+  Bau as BauRow,
   Npc as NpcRow,
   NpcEinblick as EinblickRow,
   NpcProfil as ProfilRow,
@@ -66,6 +67,8 @@ const BODEN_NAMES: Record<number, string> = {
   [BODEN.SCHNEE]: "Schnee",
   [BODEN.SCHLAMM]: "Schlamm",
   [BODEN.ERDE]: "Erde",
+  [BODEN.HASENBAU]: "Hasenbau",
+  [BODEN.WOLFSBAU]: "Wolfsbau",
 };
 
 /** Terrain-Pinsel: Boden + Ressourcen. Das Biom malt der Editor nicht (Generatorwert). */
@@ -89,6 +92,9 @@ let draggingPlayerId: bigint | null = null;
 let hoverNpcId: bigint | null = null;
 let hoverPlayerId: bigint | null = null;
 let followSelection = false;
+/** Linien von jedem Tier zum Bau seiner Gruppe: nur Wölfe (Standard), alle Tiere oder aus. */
+type BauLinien = "woelfe" | "alle" | "aus";
+let bauLinien: BauLinien = (localStorage.getItem("editor.bauLinien") as BauLinien | null) ?? "woelfe";
 
 let worldGrid: WorldGrid | null = null;
 let canvas: HTMLCanvasElement | null = null;
@@ -137,6 +143,8 @@ function buildPalette(): void {
   const palette = document.getElementById("boden-palette")!;
   for (const bodenKey of Object.keys(BODEN_NAMES)) {
     const boden = Number(bodenKey);
+    // Baue graben die Tiere selbst (Tabelle Bau); ein gemalter Bau hätte keine Gruppe und zerfiele nie.
+    if (boden === BODEN.HASENBAU || boden === BODEN.WOLFSBAU) continue;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "boden-swatch";
@@ -267,6 +275,7 @@ function subscribeEntities(mapId: number): Promise<void> {
         tables.npc.where((row) => row.mapId.eq(mapId)),
         tables.player.where((row) => row.mapId.eq(mapId)),
         tables.oekoVerlauf.where((row) => row.mapId.eq(mapId)),
+        tables.bau.where((row) => row.mapId.eq(mapId)),
       ]);
   });
 }
@@ -696,6 +705,13 @@ function bindZoomControls(): void {
   document.getElementById("follow-checkbox")!.addEventListener("change", (e) => {
     setFollow((e.target as HTMLInputElement).checked);
   });
+  const linienSelect = document.getElementById("bau-linien") as HTMLSelectElement;
+  linienSelect.value = bauLinien;
+  linienSelect.addEventListener("change", () => {
+    bauLinien = linienSelect.value as BauLinien;
+    localStorage.setItem("editor.bauLinien", bauLinien);
+    scheduleRender();
+  });
 }
 
 // ---- Rendering ----
@@ -720,10 +736,71 @@ function render(): void {
 
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(worldGrid.minimapCanvas, 0, 0, worldGrid.breite, worldGrid.hoehe, 0, 0, canvas.width, canvas.height);
+  drawBauLinien();
   drawSelectionOverlay();
   drawNpcs();
   drawPlayers();
   updateHover();
+}
+
+/** Baue der aktuellen Karte nach GruppeId (Tabelle Bau, eine Zeile pro Gruppe mit Bau). */
+function baueDerKarte(): Map<bigint, BauRow> {
+  const baue = new Map<bigint, BauRow>();
+  for (const b of connection!.db.bau.iter()) if (b.mapId === currentMapId) baue.set(b.gruppeId, b);
+  return baue;
+}
+
+/** Je Tier eine dünne Linie zum Bau seiner Gruppe (Npc.GruppeId), Baue mit Rahmen in Artfarbe. */
+function drawBauLinien(): void {
+  if (bauLinien === "aus") return;
+  const baue = baueDerKarte();
+  if (baue.size === 0) return;
+  const zeigt = (art: number) => bauLinien === "alle" || art === 1; // NpcArt.Wolf
+  const c = ctx!;
+  const mitte = (v: number) => v * scale + scale / 2;
+  // Ein Pfad pro Art: tausende einzelne stroke()-Aufrufe wären zu langsam.
+  for (let art = 0; art < NPC_ART_NAMES.length; art++) {
+    if (!zeigt(art)) continue;
+    c.beginPath();
+    for (const npc of connection!.db.npc.iter()) {
+      if (npc.mapId !== currentMapId || npc.art !== art) continue;
+      const bau = baue.get(npc.gruppeId);
+      if (!bau) continue;
+      c.moveTo(mitte(npc.posX), mitte(npc.posY));
+      c.lineTo(mitte(bau.x), mitte(bau.y));
+    }
+    c.strokeStyle = npcFarbe(art);
+    c.globalAlpha = art === 1 ? 0.7 : 0.35;
+    c.lineWidth = 1;
+    c.stroke();
+    c.globalAlpha = 1;
+  }
+  const r = Math.max(scale, 4);
+  for (const bau of baue.values()) {
+    if (!zeigt(bau.art)) continue;
+    c.strokeStyle = npcFarbe(bau.art);
+    c.lineWidth = 2;
+    c.strokeRect(mitte(bau.x) - r / 2 - 1, mitte(bau.y) - r / 2 - 1, r + 2, r + 2);
+  }
+}
+
+/** Wer wohnt im Bau auf (x, y)? Für die Hover-Zeile. */
+function bauBewohner(x: number, y: number): string {
+  for (const bau of connection!.db.bau.iter()) {
+    if (bau.mapId !== currentMapId || bau.x !== x || bau.y !== y) continue;
+    let anzahl = 0;
+    for (const npc of connection!.db.npc.iter()) if (npc.mapId === currentMapId && npc.gruppeId === bau.gruppeId) anzahl++;
+    return `Bau der Gruppe #${bau.gruppeId}, ${anzahl} ${anzahl === 1 ? "Tier" : "Tiere"}`;
+  }
+  return "ohne Gruppe (im Editor gemalt)";
+}
+
+/** Text zum Bau einer Gruppe für Auswahl und Tooltip. */
+function bauBeschreibung(gruppeId: bigint): string {
+  if (gruppeId === 0n) return "keiner (Einzelgänger pflanzen sich nicht fort)";
+  const bau = connection!.db.bau.GruppeId.find(gruppeId);
+  if (!bau) return "noch keiner - die Gruppe sucht einen Bauplatz";
+  return `${BODEN_NAMES[bau.art === 1 ? BODEN.WOLFSBAU : BODEN.HASENBAU]} bei (${bau.x}, ${bau.y})`;
 }
 
 function drawNpcs(): void {
@@ -796,6 +873,19 @@ function drawSelectionOverlay(): void {
     ctx!.strokeStyle = "rgba(255,255,255,0.5)";
     ctx!.lineWidth = 1;
     ctx!.strokeRect((npc.posX - r) * scale + 0.5, (npc.posY - r) * scale + 0.5, (2 * r + 1) * scale - 1, (2 * r + 1) * scale - 1);
+  }
+
+  const eigenerBau = npc.gruppeId !== 0n ? connection!.db.bau.GruppeId.find(npc.gruppeId) : undefined;
+  if (eigenerBau) {
+    ctx!.beginPath();
+    ctx!.moveTo(cx, cy);
+    ctx!.lineTo(eigenerBau.x * scale + scale / 2, eigenerBau.y * scale + scale / 2);
+    ctx!.strokeStyle = "#fff";
+    ctx!.lineWidth = 2;
+    ctx!.setLineDash([2, 3]);
+    ctx!.stroke();
+    ctx!.setLineDash([]);
+    ctx!.strokeRect(eigenerBau.x * scale - 1, eigenerBau.y * scale - 1, scale + 2, scale + 2);
   }
 
   const einblick = ownEinblick();
@@ -1091,6 +1181,7 @@ function updateHover(): void {
   const t = worldGrid.getTile(tile.x, tile.y);
   if (t) {
     text += ` - ${BODEN_NAMES[t.boden] ?? `Boden ${t.boden}`} (Biom ${BIOM_NAMES[t.biom] ?? t.biom}) | Kräuter ${t.kraeuter}, Spirit Stones ${t.spiritStones}, Holz ${t.holz}, Erz ${t.erz}`;
+    if (t.boden === BODEN.HASENBAU || t.boden === BODEN.WOLFSBAU) text += ` | ${bauBewohner(tile.x, tile.y)}`;
   }
   line.textContent = text;
 
@@ -1279,6 +1370,7 @@ function npcDetailHtml(npc: NpcRow): string {
   } else {
     html += zeile("Gruppe", "Einzelgänger");
   }
+  html += zeile("Bau", bauBeschreibung(e.gruppeId));
 
   if (e.alarmRestS > 0) {
     let feind = "?";
@@ -1568,6 +1660,8 @@ function boot(): void {
         scheduleRender();
       });
 
+      conn.db.bau.onInsert(() => scheduleRender());
+      conn.db.bau.onDelete(() => scheduleRender());
       conn.db.npc.onInsert(() => scheduleRender());
       conn.db.npc.onUpdate((_ctx, _old, row) => {
         scheduleRender();

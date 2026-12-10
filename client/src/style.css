@@ -3,14 +3,25 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none; /* kein Pull-to-Refresh/Gummiband auf dem Handy */
   background: #0a0a0f;
   color: #dcdcdc;
   font-family: system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #game {
   position: fixed;
   inset: 0;
+}
+
+/* Spielfläche: Gesten gehören dem Spiel (Steuerkreuz, Zwei-Finger-Zoom), nicht dem Browser;
+   kein Markieren/Lupen-Menü bei langem Drücken. Nur die Canvas - Eingabefelder bleiben normal. */
+#game canvas {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* ---- Login-Formular (DOMElement der LoginScene) ---- */
@@ -46,7 +57,7 @@ body {
 
 .login-panel input {
   padding: 8px 10px;
-  font-size: 15px;
+  font-size: 16px; /* unter 16 px zoomt iOS beim Antippen hinein */
   color: #f0f0f0;
   background: #1e1e2a;
   border: 1px solid #3c3c4a;
@@ -65,7 +76,7 @@ body {
 
 .login-panel .button-row button {
   flex: 1;
-  padding: 9px 0;
+  padding: 12px 0; /* fingerfreundlich */
   font-size: 15px;
   color: #f0f0f0;
   background: #2f6f4f;

@@ -35,9 +35,11 @@ public static partial class Module
         Fels      = 4,
         Schnee    = 5,
         Schlamm   = 6,
-        Erde      = 7  // kahlgefressenes Gras, wird wieder Gras (BodenErholen)
+        Erde      = 7, // kahlgefressenes Gras, wird wieder Gras (BodenErholen)
+        Hasenbau  = 8, // von einer Hasenherde auf Gras gegraben (Npcs.cs, Tabelle Bau)
+        Wolfsbau  = 9  // von einem Wolfsrudel auf Waldboden gegraben
     }
-    private const byte BODEN_MAX = (byte)Boden.Erde; // höchster gültiger Boden-Wert
+    private const byte BODEN_MAX = (byte)Boden.Wolfsbau; // höchster gültiger Boden-Wert
 
     // Boden, mit dem eine Kachel eines Bioms angelegt wird (Init/KarteSpeichern), indiziert nach Biom.
     private static readonly byte[] BODEN_FUER_BIOM =
@@ -428,6 +430,7 @@ public static partial class Module
         ctx.Db.WorldTile.TileId.Update(t);
         ctx.Db.Erholung.TileId.Delete(t.TileId); // Editor-Gelände ist gewollt, keine Rückverwandlung
         ctx.Db.Schonung.TileId.Delete(t.TileId);
+        if (bodenGeaendert) LandstueckeVergessen(mapId); // Begehbarkeit kann sich geändert haben
         int idx = x + y * WELT_BREITE; // Terrain-Cache der NPC-Ticks nachziehen
         TerrainCachePatchen(ctx, mapId,
             bodenGeaendert ? new List<(int, byte)> { (idx, boden) } : null,
@@ -469,7 +472,7 @@ public static partial class Module
             ctx.Db.Schonung.TileId.Delete(id);
             gesetzt++;
         }
-        if (gesetzt > 0) TerrainVersionErhoehen(ctx, mapId); // Terrain-Cache (Boden + Kräuter) neu laden
+        if (gesetzt > 0) { TerrainVersionErhoehen(ctx, mapId); LandstueckeVergessen(mapId); } // Terrain-Cache (Boden + Kräuter) neu laden
         Log.Info($"Karte {mapId}: Editor setzt {gesetzt} Kacheln ({xa},{ya})-({xb},{yb}) auf {(Boden)boden}.");
     }
 
@@ -488,6 +491,7 @@ public static partial class Module
         var npcs = new List<ulong>();
         foreach (var n in ctx.Db.Npc.MapId.Filter(mapId)) npcs.Add(n.NpcId);
         foreach (var id in npcs) NpcEntfernen(ctx, id);
+        BaueAufloesen(ctx, mapId); // ohne Tiere zerfallen alle Baue sofort
 
         var einblicke = new List<Identity>();
         foreach (var e in ctx.Db.NpcEinblick.Iter()) if (e.MapId == mapId) einblicke.Add(e.Beobachter);
@@ -554,7 +558,7 @@ public static partial class Module
         Log.Info($"Neue Karte gespeichert: {name} (#{meta.MapId}), Prüfsumme {KachelPruefsumme(kacheln):x8}");
     }
 
-    // WorldMeta + alle WorldTiles + NPC-Population. hoehen (normierte Höhe) nur, wenn der Server
+    // WorldMeta + alle WorldTiles, ohne NPCs. hoehen (normierte Höhe) nur, wenn der Server
     // selbst generiert hat - sonst bleibt NoiseWert 0 (wird nirgends gelesen).
     private static WorldMeta KarteAnlegen(ReducerContext ctx, string name, KartenParameter p, byte[] kacheln, double[]? hoehen)
     {
@@ -596,7 +600,7 @@ public static partial class Module
                 Erz           = kacheln[o + 4],
             });
         }
-        NpcsPlatzieren(ctx, mapId);
+        // Keine NPCs: eine neue Karte startet leer, Tiere setzt der Editor (Benutzerentscheidung 10.12.2026).
         meta.Generiert = true;
         ctx.Db.WorldMeta.MapId.Update(meta);
         return meta;

@@ -63,7 +63,7 @@ EREIGNIS = [
     ("spieler", re.compile(r"wurde von .* besiegt|NPC \d+ \(#\d+\) wurde besiegt")),
     ("abspaltung", re.compile(r"spaltet|zieht aus|Auszug")),
 ]
-KLEINKRAM = re.compile(r"NpcTick (Start|Ende)|fertig bei|plündert|Creating table|Creating index|Creating sequence|Creating constraint")
+KLEINKRAM = re.compile(r"NpcTick (Start|Ende|Messpunkt)|fertig bei|plündert|Creating table|Creating index|Creating sequence|Creating constraint")
 
 
 def iso(ts_us):

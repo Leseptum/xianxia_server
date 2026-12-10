@@ -26,8 +26,8 @@ public static partial class Module
         Streifzug        = 9,
         Zusammenhalt     = 10,
         Rudeljagd        = 11, // läuft auf die Beute eines jagenden Rudelmitglieds mit
-        Partnersuche     = 12, // paarungsbereit: geht auf einen ebenfalls bereiten Artgenossen zu
-        Abwandern        = 13, // paarungsbereit im Gedränge: zieht von den Artgenossen weg
+        ZumBau           = 12, // paarungsbereit: geht zum Bau der Gruppe bzw. wartet dort
+        BauSuchen        = 13, // Gruppe ohne Bau: zieht zu einem freien Bauplatz und gräbt
     }
 
     private enum Ausdauer : byte
@@ -174,6 +174,8 @@ public static partial class Module
         var z = Zaehler(k.MapId);
         VerhaltenLoggen(k);
         RudelzieleAufraeumen(jetzt);
+        BauzieleAufraeumen(jetzt);
+        UmwegeAufraeumen(jetzt);
         Log.Info($"Oeko Karte {k.MapId}: {k.Lebend} NPCs [{string.Join(",", k.ArtAnzahl)}], " +
                  $"+{Summe(z.Geboren)} geboren, -{Summe(z.Verhungert)} verhungert, -{Summe(z.Altersschwach)} Alter, " +
                  $"{Summe(z.Gerissen)} gerissen, {Summe(z.DurchSpieler)} durch Spieler seit letztem Log");
@@ -225,10 +227,18 @@ public static partial class Module
         public readonly int[] PaarungHungrig  = new int[NPC_ARTEN]; // ... nicht bereit: hungrig
         public readonly int[] PaarungJung     = new int[NPC_ARTEN]; // ... nicht bereit: noch nicht erwachsen
         public readonly int[] PaarungCooldown = new int[NPC_ARTEN]; // ... nicht bereit: Cooldown läuft
-        public readonly int[] PaarungDichte   = new int[NPC_ARTEN]; // ... bereit, aber Gedränge (DichteMax)
-        public readonly int[] PaarungPartner  = new int[NPC_ARTEN]; // ... davon mit bereitem Partner in PARTNER_RADIUS
+        public readonly int[] PaarungOhneBau  = new int[NPC_ARTEN]; // ... bereit, aber die Gruppe hat keinen Bau
+        public readonly int[] PaarungNichtAmBau = new int[NPC_ARTEN]; // ... bereit, aber nicht in BAU_RADIUS des Baus
+        public readonly int[] PaarungPartner  = new int[NPC_ARTEN]; // ... davon mit bereitem Gruppenmitglied am Bau
+        public readonly int[] Teilungen       = new int[NPC_ARTEN]; // Gruppen ab TeilenAb geteilt (RudelTeilen)
+        public readonly int[] BaueGegraben    = new int[NPC_ARTEN];
+        public readonly int[] BaueVerfallen   = new int[NPC_ARTEN]; // Gruppe ausgestorben (oder Kachel übermalt)
         public readonly int[] Kinder          = new int[NPC_ARTEN]; // geborene Junge
         public readonly int[] Beitritte    = new int[NPC_ARTEN];    // Gruppenbildung: Wechsel in eine Gruppe (GRUPPEN_TAKT)
+        public readonly int[] UmwegGefunden = new int[NPC_ARTEN];   // Gelände versperrte den Weg, A* fand einen Umweg
+        public readonly int[] UmwegKeiner   = new int[NPC_ARTEN];   // ... fand keinen (unerreichbar oder zu weit)
+        public readonly long[] UmwegKnoten  = new long[NPC_ARTEN];  // dafür untersuchte A*-Knoten
+        public readonly int[] Blockiert     = new int[NPC_ARTEN];   // Schritt nur von anderen NPCs versperrt (wartet)
     }
 
     private static readonly Dictionary<uint, VerhaltenZaehler> VERHALTEN_ZAEHLER = new();
@@ -242,7 +252,7 @@ public static partial class Module
     private static readonly string[] AKTION_KURZ =
     {
         "?", "nichts", "wandert", "verteidigt", "alarmflucht", "flucht", "jagd", "frisst", "futtersuche",
-        "streifzug", "zusammenhalt", "rudeljagd", "partnersuche", "abwandern",
+        "streifzug", "zusammenhalt", "rudeljagd", "zumbau", "bausuche",
     };
 
     // Am Ende von KarteTicken (NPC-Teil), einmal pro Tick und Karte.
@@ -309,10 +319,15 @@ public static partial class Module
                 sb.Append($" jagd {jagd} sprint {Prozent(v.JagdSprint[a], jagd)}% erholt {Prozent(v.JagdErholt[a], jagd)}% erschöpft {Prozent(v.JagdErschoepft[a], jagd)}% abstand {(double)v.JagdVorher[a] / jagd:F1}>{(double)v.JagdNachher[a] / jagd:F1} dran {v.JagdDran[a]}");
             if (v.Risse[a] > 0) sb.Append($" risse {v.Risse[a]}");
             if (v.Beitritte[a] > 0) sb.Append($" beitritte {v.Beitritte[a]}");
+            if (v.UmwegGefunden[a] + v.UmwegKeiner[a] + v.Blockiert[a] > 0)
+                sb.Append($" umweg {v.UmwegGefunden[a]} kein {v.UmwegKeiner[a]} knoten {v.UmwegKnoten[a]} blockiert {v.Blockiert[a]}");
             if (v.PaarungGeprueft[a] > 0)
                 sb.Append($" paarung {v.PaarungGeprueft[a]}>{v.PaarungBereit[a]}>{v.PaarungPartner[a]} kinder {v.Kinder[a]}" +
                           $" (hungrig {v.PaarungHungrig[a]} jung {v.PaarungJung[a]} cooldown {v.PaarungCooldown[a]}" +
-                          (v.PaarungDichte[a] > 0 ? $" gedränge {v.PaarungDichte[a]})" : ")"));
+                          $" ohne bau {v.PaarungOhneBau[a]} nicht am bau {v.PaarungNichtAmBau[a]})");
+            int baue = 0;
+            foreach (var b in k.Baue.Values) if (b.Art == a) baue++;
+            sb.Append($" baue {baue} +{v.BaueGegraben[a]} -{v.BaueVerfallen[a]} teilungen {v.Teilungen[a]}");
             teile.Add(sb.ToString());
         }
         Log.Info($"Verhalten Karte {k.MapId} ({v.Ticks} Ticks): {string.Join(" ; ", teile)}");

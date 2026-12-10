@@ -17,8 +17,8 @@ export const AKTION_NAMEN = [
   "auf Streifzug",
   "kehrt zur Gruppe zurück",
   "jagt mit dem Rudel",
-  "sucht Paarungspartner",
-  "wandert ab (Gedränge)",
+  "geht zum Bau (paarungsbereit)",
+  "sucht einen Bauplatz",
 ];
 
 export const AUSDAUER_NAMEN = ["kann nicht sprinten", "erholt", "sprintet", "erschöpft"];

@@ -27,7 +27,11 @@ export function biomColorCss(biom: number): string {
 
 // Boden enum values match spacetimedb/Lib.cs's `Boden` byte enum: what a tile is made of. Decides
 // walkability (not Wasser/Fels) and resources; the client draws the ground by Boden.
-export const BODEN = { WASSER: 0, SAND: 1, GRAS: 2, WALDBODEN: 3, FELS: 4, SCHNEE: 5, SCHLAMM: 6, ERDE: 7 } as const;
+export const BODEN = {
+  WASSER: 0, SAND: 1, GRAS: 2, WALDBODEN: 3, FELS: 4, SCHNEE: 5, SCHLAMM: 6, ERDE: 7,
+  HASENBAU: 8, // von Hasen auf Gras gegraben (Npcs.cs: Bau), zerfällt, wenn die Herde ausstirbt
+  WOLFSBAU: 9, // von Wölfen auf Waldboden gegraben
+} as const;
 export type Boden = (typeof BODEN)[keyof typeof BODEN];
 
 const BODEN_FARBEN: Record<number, [number, number, number]> = {
@@ -39,6 +43,8 @@ const BODEN_FARBEN: Record<number, [number, number, number]> = {
   [BODEN.SCHNEE]: [240, 240, 245],
   [BODEN.SCHLAMM]: [74, 112, 98],
   [BODEN.ERDE]: [146, 104, 64],
+  [BODEN.HASENBAU]: [176, 140, 84],
+  [BODEN.WOLFSBAU]: [92, 66, 44],
 };
 
 export function bodenRgb(boden: number): [number, number, number] {

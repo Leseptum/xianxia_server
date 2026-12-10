@@ -17,5 +17,7 @@ new Phaser.Game({
     height: window.innerHeight,
   },
   dom: { createContainer: true },
+  // Bis zu drei Finger gleichzeitig: Steuerkreuz + zwei zum Zoomen (logic/touch.ts).
+  input: { activePointers: 3 },
   scene: [BootScene, LoginScene, WorldScene, HudScene],
 });

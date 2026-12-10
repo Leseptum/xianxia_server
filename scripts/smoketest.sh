@@ -231,18 +231,29 @@ else
   bad "expected exactly 1 row named '$NAME' before and after, got $COUNT_BEFORE -> $COUNT_AFTER"
 fi
 
-echo "=== 6. npc_tick (scheduled reducer) actually moves NPCs ==="
-before="$(spacetime sql "${SERVER_ARGS[@]}" "$DB" --format json "SELECT npc_id, pos_x, pos_y FROM npc" 2>/dev/null | jq -c '.[0].rows | sort')"
-if [[ -n "$before" ]] && [[ "$before" != "[]" ]]; then
+echo "=== 6. npc_tick (scheduled reducer) fires: game clock advances, NPCs (if any) move ==="
+# New maps start without NPCs (placed via the editor), so the clock is the primary signal.
+# Paused simulation (sim_uhr.pausiert) = no tick by design.
+uhr() { spacetime sql "${SERVER_ARGS[@]}" "$DB" --format json "SELECT tick, pausiert FROM sim_uhr" 2>/dev/null | jq -c '.[0].rows[0]'; }
+npcs() { spacetime sql "${SERVER_ARGS[@]}" "$DB" --format json "SELECT npc_id, pos_x, pos_y FROM npc" 2>/dev/null | jq -c '.[0].rows | sort'; }
+uhr_vorher="$(uhr)"; npc_vorher="$(npcs)"
+if [[ "$uhr_vorher" == *true* ]]; then
+  echo "  SKIP: simulation is paused (sim_uhr.pausiert) - npc_tick not expected to fire"
+else
   sleep 2 # > ein NpcTick (1 s / Zeitraffer)
-  after="$(spacetime sql "${SERVER_ARGS[@]}" "$DB" --format json "SELECT npc_id, pos_x, pos_y FROM npc" 2>/dev/null | jq -c '.[0].rows | sort')"
-  if [[ "$before" != "$after" ]]; then
+  uhr_nachher="$(uhr)"; npc_nachher="$(npcs)"
+  if [[ -n "$uhr_vorher" && "$uhr_vorher" != "null" && "$uhr_vorher" != "$uhr_nachher" ]]; then
+    ok "sim_uhr.tick advanced ($uhr_vorher -> $uhr_nachher)"
+  else
+    bad "sim_uhr.tick did not advance ($uhr_vorher -> $uhr_nachher) - npc_tick scheduled reducer may not be firing"
+  fi
+  if [[ "$npc_vorher" == "[]" || -z "$npc_vorher" ]]; then
+    echo "  SKIP: no NPCs on any map (new maps start empty) - movement not checked"
+  elif [[ "$npc_vorher" != "$npc_nachher" ]]; then
     ok "at least one NPC position changed after waiting past one tick interval"
   else
-    bad "expected NPC positions to change after waiting past one tick interval (npc_tick scheduled reducer may not be firing)"
+    bad "expected NPC positions to change after waiting past one tick interval"
   fi
-else
-  bad "no npc rows found - cannot verify npc_tick (was the world initialized?)"
 fi
 
 echo "=== 6b. player has full HP; offline again since every CLI call disconnects ==="

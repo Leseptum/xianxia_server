@@ -10,6 +10,15 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
+export const Bau = __t.object("Bau", {
+  gruppeId: __t.u64(),
+  mapId: __t.u32(),
+  art: __t.u8(),
+  x: __t.i16(),
+  y: __t.i16(),
+});
+export type Bau = __Infer<typeof Bau>;
+
 export const Credential = __t.object("Credential", {
   playerId: __t.u64(),
   passwordHash: __t.string(),
@@ -66,6 +75,7 @@ export const Npc = __t.object("Npc", {
   posY: __t.i16(),
   hp: __t.u16(),
   hpMaximum: __t.u16(),
+  gruppeId: __t.u64(),
 });
 export type Npc = __Infer<typeof Npc>;
 

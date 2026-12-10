@@ -4,13 +4,14 @@ import type { Npc as NpcRow, Player as PlayerRow } from "../module_bindings/type
 import type { GameClient } from "../net/GameClient";
 import type { WorldSession } from "../net/WorldSession";
 import { directionFromKeys } from "../logic/movement";
+import { pinchZoom, startZoom, TouchSteuerung } from "../logic/touch";
 import { chebyshev } from "../logic/interpolation";
 import { mapBounds, tileToWorld, type TileMetrics, type Point } from "../logic/projection";
 import { NPC_ART_NAMES, NPC_FARBEN } from "../npc";
 import { createGround, type Ground } from "../view/ground";
 import { EntityView, type EntityStyle } from "../view/EntityView";
 import { TEXTURES } from "../view/textures";
-import { SCENES, type WorldSceneData } from "./keys";
+import { SCENES, type HudSceneData, type WorldSceneData } from "./keys";
 
 const METRICS: TileMetrics = { tileWidth: CONFIG.TILE_WIDTH, tileHeight: CONFIG.TILE_HEIGHT };
 // Kamera zielt ~eine halbe Figurenhöhe über den Fußpunkt, damit die Figur mittig im Bild steht.
@@ -28,7 +29,8 @@ type HeldKeys = Record<"up" | "down" | "left" | "right", Phaser.Input.Keyboard.K
 
 /**
  * Spielwelt: Tilemap der Karte in Schrägansicht (nicht gedreht, Norden = oben), Spieler + NPCs live aus der WorldSession
- * (interpoliert), eigene Bewegung per WASD/Pfeiltasten, Kamera folgt, Mausrad zoomt.
+ * (interpoliert), eigene Bewegung per WASD/Pfeiltasten oder Steuerkreuz (HudScene), Kamera folgt, Mausrad bzw.
+ * zwei Finger zoomen.
  * Startet die HudScene parallel als eigene Szene (eigene, ungezoomte Kamera).
  */
 export class WorldScene extends Phaser.Scene {
@@ -40,6 +42,10 @@ export class WorldScene extends Phaser.Scene {
   private heldKeys!: HeldKeys;
   private lastStepAt = -Infinity;
   private following = false;
+  /** Mit der HudScene geteilt: Steuerkreuz und Finger, die im HUD liegen. */
+  private touch = new TouchSteuerung();
+  /** Laufende Zwei-Finger-Geste: Pointer-Ids, Abstand und Zoom beim Aufsetzen. */
+  private pinch: { a: number; b: number; abstand: number; zoom: number } | null = null;
 
   constructor() {
     super(SCENES.world);
@@ -52,6 +58,8 @@ export class WorldScene extends Phaser.Scene {
     this.npcViews.clear();
     this.lastStepAt = -Infinity;
     this.following = false;
+    this.touch = new TouchSteuerung();
+    this.pinch = null;
   }
 
   create(): void {
@@ -80,22 +88,26 @@ export class WorldScene extends Phaser.Scene {
     this.scale.on(Phaser.Scale.Events.RESIZE, recenter);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off(Phaser.Scale.Events.RESIZE, recenter));
 
-    this.scene.launch(SCENES.hud, { client: this.client, session: this.session } satisfies WorldSceneData);
+    this.scene.launch(SCENES.hud, { client: this.client, session: this.session, touch: this.touch } satisfies HudSceneData);
   }
 
   update(): void {
     const now = performance.now();
 
-    // Feld-Schritte im STEP_INTERVAL_MS-Takt, solange eine Richtungstaste gehalten wird (wie web_client).
+    // Feld-Schritte im STEP_INTERVAL_MS-Takt, solange eine Richtungstaste oder das Steuerkreuz
+    // gehalten wird (wie web_client).
+    const t = this.touch.tasten;
     const dir = directionFromKeys({
-      up: this.isHeld("up"),
-      down: this.isHeld("down"),
-      left: this.isHeld("left"),
-      right: this.isHeld("right"),
+      up: this.isHeld("up") || t.up,
+      down: this.isHeld("down") || t.down,
+      left: this.isHeld("left") || t.left,
+      right: this.isHeld("right") || t.right,
     });
     if (dir && now - this.lastStepAt >= CONFIG.STEP_INTERVAL_MS && this.session.step(dir)) {
       this.lastStepAt = now;
     }
+
+    this.updatePinch();
 
     const showLabels = this.cameras.main.zoom >= CONFIG.LABEL_MIN_ZOOM;
     for (const view of this.playerViews.values()) view.update(now, showLabels);
@@ -172,7 +184,8 @@ export class WorldScene extends Phaser.Scene {
     const b = mapBounds(this.session.worldGrid.breite, this.session.worldGrid.hoehe, METRICS);
     const pad = 8 * CONFIG.TILE_WIDTH;
     cam.setBounds(b.x - pad, b.y - pad, b.width + 2 * pad, b.height + 2 * pad);
-    cam.setZoom(CONFIG.ZOOM_DEFAULT);
+    // Auf kleinen Bildschirmen (Handy) herauszoomen, damit genug von der Welt zu sehen ist.
+    cam.setZoom(startZoom(this.scale.width, this.scale.height, CONFIG.TILE_WIDTH, 9, CONFIG.ZOOM_MIN, CONFIG.ZOOM_DEFAULT));
     const start = tileToWorld(this.session.localPosition.x, this.session.localPosition.y, METRICS);
     cam.centerOn(start.x, start.y - CAMERA_OFFSET_Y);
 
@@ -185,6 +198,26 @@ export class WorldScene extends Phaser.Scene {
         cam.setZoom(zoom);
       }
     );
+  }
+
+  /**
+   * Zwei-Finger-Zoom: zwei Finger auf der Welt (nicht auf Steuerkreuz/Knöpfen) skalieren den Zoom
+   * mit ihrem Abstand. Jeden Frame aus dem Pointer-Zustand, ohne eigene Event-Buchhaltung.
+   */
+  private updatePinch(): void {
+    const finger = this.input.manager.pointers.filter((p) => p.isDown && p.wasTouch && !this.touch.imHud(p.id));
+    if (finger.length < 2) {
+      this.pinch = null;
+      return;
+    }
+    const [a, b] = finger;
+    const abstand = Phaser.Math.Distance.Between(a.x, a.y, b.x, b.y);
+    const cam = this.cameras.main;
+    if (!this.pinch || this.pinch.a !== a.id || this.pinch.b !== b.id) {
+      this.pinch = { a: a.id, b: b.id, abstand, zoom: cam.zoom };
+      return;
+    }
+    cam.setZoom(pinchZoom(this.pinch.abstand, abstand, this.pinch.zoom, CONFIG.ZOOM_MIN, CONFIG.ZOOM_MAX));
   }
 
   private followLocal(view: EntityView): void {
