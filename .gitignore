@@ -20,3 +20,6 @@ web_client/dist/
 # client (Phaser/Vite/npm)
 client/node_modules/
 client/dist/
+
+# Lokale Claude-Code-Einstellungen und Worktrees
+.claude/
