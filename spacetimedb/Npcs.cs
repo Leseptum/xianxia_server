@@ -379,6 +379,14 @@ public static partial class Module
     // Aktuelle Spielzeit für Reducer außerhalb des Ticks (Editor, Spielerangriff).
     private static long SimJetzt(ReducerContext ctx) => UhrLesen(ctx).ZeitUs;
 
+    // Spielzeit einer Karte außerhalb des Ticks: auf einer pausierten Karte steht ihre Uhr beim Pausenbeginn -
+    // so bekommen z. B. im Editor gesetzte NPCs Zeiten, die nach dem Verschieben beim Fortsetzen stimmen.
+    private static long KartenJetzt(ReducerContext ctx, uint mapId)
+    {
+        var meta = ctx.Db.WorldMeta.MapId.Find(mapId);
+        return meta != null && meta.Value.Pausiert ? meta.Value.PausiertSeitUs : SimJetzt(ctx);
+    }
+
     // ---------------------------------------------------------------- Messpunkte
 
     // Ist der laufende NpcTick ein Messtick? Modulspeicher, wird am Anfang jedes Ticks neu gesetzt.
@@ -424,6 +432,83 @@ public static partial class Module
         Log.Info(pausiert
             ? $"Editor pausiert die NPC-Simulation (Tick {u.Tick})."
             : $"Editor setzt die NPC-Simulation fort (Tick {u.Tick}, Zeitraffer {u.Faktor}x).");
+    }
+
+    // ---------------------------------------------------------------- Einzelne Karte pausieren
+
+    // Geparkte Fälligkeit: PARK_US + Rest bis zur Fälligkeit (ab Pausenbeginn) - liegt so weit in der
+    // Zukunft, dass der Index-Filter im NpcTick sie nie als fällig liefert (sonst läsen RessourcenNachwachsen
+    // und BodenErholen die ganze Pause lang Tick für Tick alle Zeilen der Karte).
+    private const long PARK_US = 1L << 60; // ~36.000 Jahre in µs
+    private static long Parken(long faelligAbUs, long pauseSeitUs) => PARK_US + (faelligAbUs - pauseSeitUs);
+
+    // Editor: nur diese Karte anhalten bzw. fortsetzen. Alle Karten teilen eine Spieluhr, deshalb:
+    // Pausieren = die Karte wird im NpcTick übersprungen, ihre Nachwachs-/Erholungszeilen geparkt;
+    // Fortsetzen = alle Zeiten der Karte (NpcZustand, geparkte Zeilen) um die Pausendauer verschieben -
+    // für die Tiere ist keine Zeit vergangen (sonst wären beim Fortsetzen alle verhungert oder alt).
+    // Kostet einmal ein Update pro NPC und Nachwachs-Zeile der Karte. Unabhängig von SimulationPausieren.
+    [SpacetimeDB.Reducer]
+    public static void KartePausieren(ReducerContext ctx, uint mapId, bool pausieren)
+    {
+        if (!EditorAuthorized(ctx)) throw new Exception("Nicht als Editor angemeldet.");
+        var meta = ctx.Db.WorldMeta.MapId.Find(mapId);
+        if (meta == null) throw new Exception($"Karte {mapId} gibt es nicht.");
+        var m = meta.Value;
+        if (m.Pausiert == pausieren) return;
+        long jetzt = SimJetzt(ctx);
+
+        if (pausieren)
+        {
+            int zeilen = FaelligkeitenVerschieben(ctx, mapId, f => Parken(f, jetzt));
+            m.Pausiert = true;
+            m.PausiertSeitUs = jetzt;
+            ctx.Db.WorldMeta.MapId.Update(m);
+            Log.Info($"Karte {mapId}: Editor pausiert die Karte ({zeilen} Nachwachs-/Erholungszeilen geparkt).");
+            return;
+        }
+
+        long dauer = Math.Max(0, jetzt - m.PausiertSeitUs);
+        int npcs = NpcZeitenVerschieben(ctx, mapId, dauer);
+        int geparkt = FaelligkeitenVerschieben(ctx, mapId,
+            f => f >= PARK_US / 2 ? jetzt + (f - PARK_US) : f + dauer);
+        m.Pausiert = false;
+        m.PausiertSeitUs = 0;
+        ctx.Db.WorldMeta.MapId.Update(m);
+        Log.Info($"Karte {mapId}: Editor setzt die Karte fort nach {dauer / US_PRO_S} s Spielzeit Pause " +
+                 $"({npcs} NPCs und {geparkt} Nachwachs-/Erholungszeilen verschoben).");
+    }
+
+    // Alle zeitabhängigen Felder der NPCs einer Karte um dauer verschieben. 0 heißt "nie"/"erholt" und bleibt.
+    private static int NpcZeitenVerschieben(ReducerContext ctx, uint mapId, long dauer)
+    {
+        var zustaende = new List<NpcZustand>(ctx.Db.NpcZustand.MapId.Filter(mapId));
+        foreach (var alt in zustaende)
+        {
+            var z = alt;
+            z.GeburtUs += dauer;
+            z.LetzteMahlzeitUs += dauer;
+            if (z.LetzteFortpflanzungUs != 0) z.LetzteFortpflanzungUs += dauer;
+            if (z.SprintSeitUs != 0) z.SprintSeitUs += dauer;
+            if (z.FeindBisUs != 0) z.FeindBisUs += dauer;
+            ctx.Db.NpcZustand.NpcId.Update(z);
+            if (LETZTE_SPENDE.TryGetValue(z.NpcId, out long spende)) LETZTE_SPENDE[z.NpcId] = spende + dauer;
+        }
+        return zustaende.Count;
+    }
+
+    // Nachwuchs- und Erholungszeilen der Karte (TileId >> 32 = MapId) mit neu(FaelligAbUs) umschreiben.
+    // Beide Tabellen haben keinen MapId-Index - einmaliger Durchlauf über alle Zeilen, nur beim Pausieren/Fortsetzen.
+    private static int FaelligkeitenVerschieben(ReducerContext ctx, uint mapId, Func<long, long> neu)
+    {
+        var nachwuchs = new List<Nachwuchs>();
+        foreach (var n in ctx.Db.Nachwuchs.Iter()) if ((uint)(n.TileId >> 32) == mapId) nachwuchs.Add(n);
+        foreach (var n in nachwuchs)
+            ctx.Db.Nachwuchs.TileId.Update(new Nachwuchs { TileId = n.TileId, FaelligAbUs = neu(n.FaelligAbUs) });
+        var erholung = new List<Erholung>();
+        foreach (var e in ctx.Db.Erholung.Iter()) if ((uint)(e.TileId >> 32) == mapId) erholung.Add(e);
+        foreach (var e in erholung)
+            ctx.Db.Erholung.TileId.Update(new Erholung { TileId = e.TileId, FaelligAbUs = neu(e.FaelligAbUs) });
+        return nachwuchs.Count + erholung.Count;
     }
 
     private static void NpcTimerEntfernen(ReducerContext ctx)
@@ -561,7 +646,7 @@ public static partial class Module
     // Kräuter, die wachsen danach normal nach) und bleibt geschont (Schonung), bis es einmal voll ist.
     // Hat der Editor die Kachel inzwischen umgestaltet, verfällt der Eintrag nur.
     // Rückgabe: Zahl der fälligen Zeilen (für die Messpunkte).
-    private static int BodenErholen(ReducerContext ctx, long jetzt)
+    private static int BodenErholen(ReducerContext ctx, long jetzt, Dictionary<uint, long> pausiert)
     {
         var faellig = new List<Erholung>(ctx.Db.Erholung.FaelligAbUs.Filter(new Bound<long>(long.MinValue, jetzt)));
         if (faellig.Count == 0) return 0;
@@ -569,6 +654,12 @@ public static partial class Module
         var proKarte = new Dictionary<uint, List<(int Idx, byte Boden)>>();
         foreach (var e in faellig)
         {
+            if (pausiert.TryGetValue((uint)(e.TileId >> 32), out long seit))
+            {
+                // Während der Pause angelegt (z. B. Editor): parken wie beim Pausieren der Karte.
+                ctx.Db.Erholung.TileId.Update(new Erholung { TileId = e.TileId, FaelligAbUs = Parken(e.FaelligAbUs, seit) });
+                continue;
+            }
             ctx.Db.Erholung.TileId.Delete(e.TileId);
             var tile = ctx.Db.WorldTile.TileId.Find(e.TileId);
             if (tile == null || tile.Value.Boden != (byte)Boden.Erde) continue;
@@ -686,6 +777,10 @@ public static partial class Module
         public Dictionary<ulong, Gruppe> Gruppen = new();   // nur Gruppen mit lebenden Mitgliedern (NpcSterben pflegt Anzahl)
         public Dictionary<ulong, (short X, short Y, byte Art)> Baue = new(); // GruppeId -> Bau (Tabelle Bau)
         public int          UmwegBudget = UMWEG_BUDGET_TICK; // A*-Knoten, die in diesem Tick noch erlaubt sind
+        // Kultivierung der Menschen (Kultivierung.cs): NpcId -> Zeile, nur auf Karten mit Menschen geladen.
+        public Dictionary<ulong, Kultivierung> Qi = new();
+        public HashSet<ulong> QiGeaendert = new();
+        public HashSet<ulong> QiNeu = new(); // Bestand ohne Zeile, beim Laden nachgerüstet
     }
 
     // Pro Tick aus den Mitgliedern berechnet: Mittelpunkt (Zusammenhalt) und Alarm (Verteidigung).
@@ -764,6 +859,7 @@ public static partial class Module
             }
         }
         foreach (var b in ctx.Db.Bau.MapId.Filter(mapId)) k.Baue[b.GruppeId] = (b.X, b.Y, b.Art);
+        KultivierungLaden(ctx, k);
         Messpunkt($"laden_aufbau K{mapId}");
         return k;
     }
@@ -792,6 +888,7 @@ public static partial class Module
             if (k.ZustandNeu[i]) { ctx.Db.NpcZustand.Insert(k.Zustand[i]); neu++; }
             else if (k.ZustandGeaendert[i]) { ctx.Db.NpcZustand.NpcId.Update(k.Zustand[i]); zustand++; }
         }
+        KultivierungSpeichern(ctx, k);
         return (npc, zustand, neu);
     }
 
@@ -852,14 +949,17 @@ public static partial class Module
         if (gruendetGruppe) { npc.GruppeId = npc.NpcId; ctx.Db.Npc.NpcId.Update(npc); }
         ctx.Db.NpcZustand.Insert(ZustandInitial(ctx, npc.NpcId, mapId, art, jetzt, verteilt,
             gruendetGruppe ? npc.NpcId : gruppeId));
+        if (art == (byte)NpcArt.Mensch) ctx.Db.Kultivierung.Insert(KultivierungInitial(ctx, npc.NpcId, mapId));
         return npc;
     }
 
-    // Einziger Weg, einen NPC zu löschen - räumt NpcZustand immer mit ab.
+    // Einziger Weg, einen NPC zu löschen - räumt NpcZustand und Kultivierung immer mit ab.
     private static void NpcEntfernen(ReducerContext ctx, ulong npcId)
     {
         ctx.Db.Npc.NpcId.Delete(npcId);
         ctx.Db.NpcZustand.NpcId.Delete(npcId);
+        ctx.Db.Kultivierung.NpcId.Delete(npcId);
+        KultivierungVergessen(npcId);
     }
 
     // Innerhalb eines Ticks: Zeile sofort löschen und im Kartenzustand als tot markieren.
@@ -909,13 +1009,19 @@ public static partial class Module
         MESSTICK = messRest <= 1;
         if (MESSTICK) Log.Info("NpcTick Start");
 
-        int nachgewachsen = RessourcenNachwachsen(ctx, jetzt);
+        // Einzeln pausierte Karten (KartePausieren): kein Tick, ihre fälligen Nachwachs-/Erholungszeilen
+        // werden geparkt statt verarbeitet. Karte -> Pausenbeginn.
+        var pausiert = new Dictionary<uint, long>();
+        foreach (var map in ctx.Db.WorldMeta.Iter())
+            if (map.Pausiert) pausiert[map.MapId] = map.PausiertSeitUs;
+
+        int nachgewachsen = RessourcenNachwachsen(ctx, jetzt, pausiert);
         Messpunkt($"nachwachsen ({nachgewachsen} fällig)");
-        int erholt = BodenErholen(ctx, jetzt);
+        int erholt = BodenErholen(ctx, jetzt, pausiert);
         Messpunkt($"erholung ({erholt} fällig)");
         int gesamt = 0;
         foreach (var map in ctx.Db.WorldMeta.Iter())
-            gesamt += KarteTicken(ctx, map.MapId, jetzt, tick);
+            if (!map.Pausiert) gesamt += KarteTicken(ctx, map.MapId, jetzt, tick);
         if (MESSTICK) Log.Info($"NpcTick Ende: {gesamt} NPCs");
         MESSTICK = false;
     }
@@ -1029,6 +1135,10 @@ public static partial class Module
         // Paarungsbereit (also satt): zum eigenen Bau gehen und dort auf die Fortpflanzungsprüfung warten.
         if (ZumBau(ctx, k, i, p, jetzt)) { k.Aktionen[i] = (byte)Aktion.ZumBau; return; }
 
+        // Sammelfähige Menschen mit genug Qi gehen zu einem Empfänger und spenden (Kultivierung.cs) - vor dem
+        // Zusammenhalt, sonst zöge der den Spender unterwegs zurück.
+        if (KultivierungSpenden(ctx, k, i, hungrig, jetzt)) return;
+
         // Zusammenhalt: zu weit vom Gruppenmittelpunkt entfernt -> zurück zur Gruppe.
         var gid = k.Zustand[i].GruppeId;
         if (gid != 0 && k.Gruppen.TryGetValue(gid, out var gruppe) && gruppe.Anzahl > 1)
@@ -1041,6 +1151,9 @@ public static partial class Module
                 return;
             }
         }
+
+        // Satt und untätig: sammelfähige Menschen meditieren statt zu wandern.
+        if (KultivierungMeditieren(ctx, k, i, hungrig)) return;
 
         if (p.WandertBeiLeerlauf && ctx.Rng.NextDouble() < p.WanderChance)
         {
@@ -1251,7 +1364,7 @@ public static partial class Module
     {
         var baue = new List<Bau>(ctx.Db.Bau.MapId.Filter(mapId));
         if (baue.Count == 0) return;
-        long jetzt = SimJetzt(ctx);
+        long jetzt = KartenJetzt(ctx, mapId);
         var aenderungen = new List<(int Idx, byte Boden)>();
         foreach (var b in baue)
         {
@@ -2179,13 +2292,19 @@ public static partial class Module
     // Jeden Tick, nur die fälligen Zeilen über den Index auf FaelligAbUs - früher alle 15 Ticks die
     // ganze Tabelle (~25.000 Zeilen, 2.000-6.000 fällig), das war mit 0,2-0,5 s die größte Spitze im
     // NpcTick. Rückgabe: Zahl der fälligen Zeilen (für die Messpunkte).
-    private static int RessourcenNachwachsen(ReducerContext ctx, long jetzt)
+    private static int RessourcenNachwachsen(ReducerContext ctx, long jetzt, Dictionary<uint, long> pausiert)
     {
         var faellig = new List<Nachwuchs>(ctx.Db.Nachwuchs.FaelligAbUs.Filter(new Bound<long>(long.MinValue, jetzt)));
 
         var proKarte = new Dictionary<uint, List<(int Idx, byte Menge)>>();
         foreach (var nw in faellig)
         {
+            if (pausiert.TryGetValue((uint)(nw.TileId >> 32), out long seit))
+            {
+                // Während der Pause angelegt (z. B. Bau im Editor aufgelöst): parken wie beim Pausieren der Karte.
+                ctx.Db.Nachwuchs.TileId.Update(new Nachwuchs { TileId = nw.TileId, FaelligAbUs = Parken(nw.FaelligAbUs, seit) });
+                continue;
+            }
             var tile = ctx.Db.WorldTile.TileId.Find(nw.TileId);
             if (tile == null) { ctx.Db.Nachwuchs.TileId.Delete(nw.TileId); continue; }
 
@@ -2250,7 +2369,7 @@ public static partial class Module
             var z = zustand.Value;
             z.FeindNpcId = 0;
             z.FeindSpielerId = p.PlayerId;
-            z.FeindBisUs = SimJetzt(ctx) + ALARM_S * US_PRO_S;
+            z.FeindBisUs = KartenJetzt(ctx, n.MapId) + ALARM_S * US_PRO_S;
             ctx.Db.NpcZustand.NpcId.Update(z);
         }
     }
@@ -2265,7 +2384,7 @@ public static partial class Module
 
         // verteilt: zufälliges Alter/Hunger (wie früher beim Kartenspawn) - sonst altern Editor-Tiere im
         // Gleichschritt und sterben alle in derselben Minute (Insel-Versuch).
-        NpcEinfuegen(ctx, mapId, art, x, y, SimJetzt(ctx), verteilt: true);
+        NpcEinfuegen(ctx, mapId, art, x, y, KartenJetzt(ctx, mapId), verteilt: true);
     }
 
     // Editor: anzahl NPCs einer Art um (x, y) - Herdenarten (GruppeMax > 1) als eine Gruppe,
@@ -2279,7 +2398,7 @@ public static partial class Module
         if (art >= NPC_ARTEN) throw new Exception($"Unbekannte NPC-Art {art} (Server kennt {NPC_ARTEN} Arten - Modul veraltet?).");
         int n = Math.Clamp((int)anzahl, 1, 12);
 
-        long jetzt = SimJetzt(ctx);
+        long jetzt = KartenJetzt(ctx, mapId);
         var boeden = BodenKarte(ctx, mapId);
         var belegt = BelegungLaden(ctx, mapId);
         Belegen(belegt, x, y); // der erste steht, wo geklickt wurde
@@ -2327,7 +2446,7 @@ public static partial class Module
         if (!EditorAuthorized(ctx)) return;
         if (ctx.Db.WorldMeta.MapId.Find(mapId) == null) return;
         anzahl = Math.Min(anzahl, 10000u);
-        long jetzt = SimJetzt(ctx);
+        long jetzt = KartenJetzt(ctx, mapId);
 
         uint gesetzt = 0;
         for (int versuch = 0; gesetzt < anzahl && versuch < anzahl * 20; versuch++)

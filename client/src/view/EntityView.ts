@@ -11,7 +11,7 @@ const LABEL_DEPTH = 1_000_000;
 export interface EntityStyle {
   texture: typeof TEXTURES.player | typeof TEXTURES.creature;
   tint: number;
-  /** Markierungsring unter den Füßen (eigener Spieler). */
+  /** Markierungsring unter den Füßen (eigener Spieler; erwachte Menschen per setRing). */
   ring?: number;
   /** Tiefen-Bonus bei exakt gleichem Y (eigener Spieler vor NPC auf derselben Kachel). */
   depthBias?: number;
@@ -31,7 +31,7 @@ export class EntityView {
   readonly motion: InterpolatedPosition;
   private readonly sprite: Phaser.GameObjects.Image;
   private readonly label: Phaser.GameObjects.Text;
-  private readonly ring: Phaser.GameObjects.Image | null;
+  private ring: Phaser.GameObjects.Image | null;
   private hpBg: Phaser.GameObjects.Rectangle | null = null;
   private hpFill: Phaser.GameObjects.Rectangle | null = null;
   private readonly headOffset: number;
@@ -67,6 +67,18 @@ export class EntityView {
 
   setLabel(text: string): void {
     if (this.label.text !== text) this.label.setText(text);
+  }
+
+  /** Ring unter den Füßen setzen, umfärben oder (undefined) entfernen. */
+  setRing(color: number | undefined): void {
+    if (color === undefined) {
+      this.ring?.destroy();
+      this.ring = null;
+      return;
+    }
+    if (!this.ring) this.ring = this.sprite.scene.add.image(0, 0, TEXTURES.ring);
+    this.ring.setTint(color);
+    this.ring.setPosition(this.world.x, this.world.y).setDepth(this.world.y + this.depthBias - 0.01);
   }
 
   setHp(hp: number, max: number): void {

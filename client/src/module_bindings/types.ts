@@ -55,6 +55,18 @@ export const KartenParameter = __t.object("KartenParameter", {
 });
 export type KartenParameter = __Infer<typeof KartenParameter>;
 
+export const Kultivierung = __t.object("Kultivierung", {
+  npcId: __t.u64(),
+  mapId: __t.u32(),
+  qi: __t.u64(),
+  qiMaximum: __t.u64(),
+  stufe: __t.u8(),
+  begabung: __t.u8(),
+  qiBegabt: __t.bool(),
+  charakterzug: __t.u8(),
+});
+export type Kultivierung = __Infer<typeof Kultivierung>;
+
 export const LoginAttempt = __t.object("LoginAttempt", {
   playerId: __t.u64(),
   success: __t.bool(),
@@ -187,6 +199,7 @@ export const Player = __t.object("Player", {
   hpMaximum: __t.u16(),
   tode: __t.u32(),
   online: __t.bool(),
+  begabung: __t.u8(),
 });
 export type Player = __Infer<typeof Player>;
 
@@ -237,6 +250,8 @@ export const WorldMeta = __t.object("WorldMeta", {
   feuchtigkeit: __t.f64(),
   fluesse: __t.u8(),
   generatorVersion: __t.u8(),
+  pausiert: __t.bool(),
+  pausiertSeitUs: __t.i64(),
 });
 export type WorldMeta = __Infer<typeof WorldMeta>;
 

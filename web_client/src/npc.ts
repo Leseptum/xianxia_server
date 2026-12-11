@@ -5,3 +5,55 @@ export const NPC_ART_NAMES = ["Hase", "Wolf", "Mensch"];
 
 /** Figurenfarbe je NpcArt in den Spielclients. */
 export const NPC_FARBEN = ["#c98a3c", "#8a8f9c", "#e9b98f"]; // Hase: hellbraun, Wolf: grau, Mensch: Haut
+
+/** NpcArt.Mensch - nur Menschen haben eine Kultivierung (Tabelle kultivierung). */
+export const NPC_ART_MENSCH = 2;
+
+/**
+ * Charakterzüge (enum Charakterzug in Kultivierung.cs, die 12 Archetypen aus notiz.txt), indiziert
+ * nach dem Byte-Wert: 0 = noch nicht erwacht. Bei Änderungen am Server-Enum von Hand nachziehen.
+ */
+export const CHARAKTERZUG_NAMEN = [
+  "",
+  "Der Unschuldige",
+  "Der Jedermann",
+  "Der Held",
+  "Der Fürsorger",
+  "Der Entdecker",
+  "Der Rebell",
+  "Der Liebende",
+  "Der Schöpfer",
+  "Der Narr",
+  "Der Weise",
+  "Der Magier",
+  "Der Herrscher",
+];
+
+/** Die Felder einer kultivierung-Zeile, die für die Anzeige gebraucht werden. */
+export interface KultivierungAnzeige {
+  stufe: number;
+  qiBegabt: boolean;
+  charakterzug: number;
+}
+
+/** Sammelt selbst Qi: von Geburt an Qi-begabt oder schon auf Stufe 1 erwacht (KannSammeln im Server). */
+export function kannSammeln(k: KultivierungAnzeige): boolean {
+  return k.qiBegabt || k.stufe >= 1;
+}
+
+/**
+ * Titel eines Menschen für Labels und Tooltips: "Mensch", "Mensch · Qi-begabt" oder nach dem Erwachen
+ * "Mensch · Stufe 1 · Der Weise".
+ */
+export function menschTitel(k: KultivierungAnzeige | undefined): string {
+  if (!k) return NPC_ART_NAMES[NPC_ART_MENSCH];
+  const teile = [NPC_ART_NAMES[NPC_ART_MENSCH]];
+  if (k.stufe >= 1) {
+    teile.push(`Stufe ${k.stufe}`);
+    const zug = CHARAKTERZUG_NAMEN[k.charakterzug];
+    if (zug) teile.push(zug);
+  } else if (k.qiBegabt) {
+    teile.push("Qi-begabt");
+  }
+  return teile.join(" · ");
+}

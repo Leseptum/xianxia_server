@@ -240,7 +240,7 @@ export class HudScene extends Phaser.Scene {
       return;
     }
     this.nameText.setText(`${local.name} - Stufe ${local.stufe}`);
-    this.qiText.setText(`Qi: ${local.qi} / ${local.qiMaximum}`);
+    this.qiText.setText(`Qi: ${local.qi} / ${local.qiMaximum}${local.begabung > 0 ? ` · Begabung ${local.begabung}` : ""}`);
     const ratio = local.qiMaximum === 0n ? 0 : Math.min(Number(local.qi) / Number(local.qiMaximum), 1);
     this.qiBarFill.setSize(QI_BAR_WIDTH * ratio, 14);
     this.hpText.setText(`HP: ${local.hp} / ${local.hpMaximum}`);

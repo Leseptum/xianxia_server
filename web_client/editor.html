@@ -77,8 +77,12 @@
       <h2>Simulation</h2>
       <p id="sim-status" class="editor-hint">-</p>
       <div class="button-row sim-knoepfe">
-        <button type="button" id="sim-pause-button" disabled>Pausieren</button>
+        <button type="button" id="sim-pause-button" disabled title="Alle Karten anhalten (Spieluhr steht)">Alle pausieren</button>
         <label>Zeitraffer <select id="sim-faktor" disabled></select></label>
+      </div>
+      <p id="karte-pause-status" class="editor-hint">-</p>
+      <div class="button-row sim-knoepfe">
+        <button type="button" id="karte-pause-button" disabled title="Nur die gewählte Karte anhalten; die übrigen laufen weiter">Diese Karte pausieren</button>
       </div>
 
       <div id="tool-tabs">

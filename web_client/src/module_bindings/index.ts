@@ -42,8 +42,10 @@ import KachelRechteckSetzenReducer from "./kachel_rechteck_setzen_reducer";
 import KarteAlsStandardSetzenReducer from "./karte_als_standard_setzen_reducer";
 import KarteLeerenReducer from "./karte_leeren_reducer";
 import KarteLoeschenReducer from "./karte_loeschen_reducer";
+import KartePausierenReducer from "./karte_pausieren_reducer";
 import KarteSpeichernReducer from "./karte_speichern_reducer";
 import LoginReducer from "./login_reducer";
+import MenschQiSetzenReducer from "./mensch_qi_setzen_reducer";
 import NpcBeobachtenReducer from "./npc_beobachten_reducer";
 import NpcErstellenReducer from "./npc_erstellen_reducer";
 import NpcGruppeErstellenReducer from "./npc_gruppe_erstellen_reducer";
@@ -65,6 +67,7 @@ import ZeitrafferSetzenReducer from "./zeitraffer_setzen_reducer";
 // Import all table schema definitions
 import BauRow from "./bau_table";
 import EditorSessionRow from "./editor_session_table";
+import KultivierungRow from "./kultivierung_table";
 import LoginAttemptRow from "./login_attempt_table";
 import NpcRow from "./npc_table";
 import NpcEinblickRow from "./npc_einblick_table";
@@ -107,6 +110,20 @@ const tablesSchema = __schema({
       { name: 'editor_session_owner_key', constraint: 'unique', columns: ['owner'] },
     ],
   }, EditorSessionRow),
+  kultivierung: __table({
+    name: 'kultivierung',
+    indexes: [
+      { accessor: 'MapId', name: 'kultivierung_map_id_idx_btree', algorithm: 'btree', columns: [
+        'mapId',
+      ] },
+      { accessor: 'NpcId', name: 'kultivierung_npc_id_idx_btree', algorithm: 'btree', columns: [
+        'npcId',
+      ] },
+    ],
+    constraints: [
+      { name: 'kultivierung_npc_id_key', constraint: 'unique', columns: ['npcId'] },
+    ],
+  }, KultivierungRow),
   loginAttempt: __table({
     name: 'login_attempt',
     indexes: [
@@ -263,8 +280,10 @@ const reducersSchema = __reducers(
   __reducerSchema("karte_als_standard_setzen", KarteAlsStandardSetzenReducer),
   __reducerSchema("karte_leeren", KarteLeerenReducer),
   __reducerSchema("karte_loeschen", KarteLoeschenReducer),
+  __reducerSchema("karte_pausieren", KartePausierenReducer),
   __reducerSchema("karte_speichern", KarteSpeichernReducer),
   __reducerSchema("login", LoginReducer),
+  __reducerSchema("mensch_qi_setzen", MenschQiSetzenReducer),
   __reducerSchema("npc_beobachten", NpcBeobachtenReducer),
   __reducerSchema("npc_erstellen", NpcErstellenReducer),
   __reducerSchema("npc_gruppe_erstellen", NpcGruppeErstellenReducer),
@@ -292,6 +311,8 @@ type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "ta
     readonly "Bau": Omit<typeof tablesSchema.schemaType.tables["bau"], "accessorName"> & { readonly accessorName: "Bau" };
     /** @deprecated Use `editorSession` instead. This alias will be removed in the next major version. */
     readonly "EditorSession": Omit<typeof tablesSchema.schemaType.tables["editorSession"], "accessorName"> & { readonly accessorName: "EditorSession" };
+    /** @deprecated Use `kultivierung` instead. This alias will be removed in the next major version. */
+    readonly "Kultivierung": Omit<typeof tablesSchema.schemaType.tables["kultivierung"], "accessorName"> & { readonly accessorName: "Kultivierung" };
     /** @deprecated Use `loginAttempt` instead. This alias will be removed in the next major version. */
     readonly "LoginAttempt": Omit<typeof tablesSchema.schemaType.tables["loginAttempt"], "accessorName"> & { readonly accessorName: "LoginAttempt" };
     /** @deprecated Use `npc` instead. This alias will be removed in the next major version. */
@@ -336,6 +357,7 @@ const REMOTE_MODULE = {
 const tableAccessorAliases = {
   "Bau": "bau",
   "EditorSession": "editorSession",
+  "Kultivierung": "kultivierung",
   "LoginAttempt": "loginAttempt",
   "Npc": "npc",
   "NpcEinblick": "npcEinblick",
@@ -372,6 +394,8 @@ export type DbView = __DbViewBase & {
   readonly "Bau": __DbViewBase["bau"];
   /** @deprecated Use `editorSession` instead. This alias will be removed in the next major version. */
   readonly "EditorSession": __DbViewBase["editorSession"];
+  /** @deprecated Use `kultivierung` instead. This alias will be removed in the next major version. */
+  readonly "Kultivierung": __DbViewBase["kultivierung"];
   /** @deprecated Use `loginAttempt` instead. This alias will be removed in the next major version. */
   readonly "LoginAttempt": __DbViewBase["loginAttempt"];
   /** @deprecated Use `npc` instead. This alias will be removed in the next major version. */
@@ -404,6 +428,8 @@ export type Tables = __TablesBase & {
   readonly "Bau": __TablesBase["bau"];
   /** @deprecated Use `editorSession` instead. This alias will be removed in the next major version. */
   readonly "EditorSession": __TablesBase["editorSession"];
+  /** @deprecated Use `kultivierung` instead. This alias will be removed in the next major version. */
+  readonly "Kultivierung": __TablesBase["kultivierung"];
   /** @deprecated Use `loginAttempt` instead. This alias will be removed in the next major version. */
   readonly "LoginAttempt": __TablesBase["loginAttempt"];
   /** @deprecated Use `npc` instead. This alias will be removed in the next major version. */

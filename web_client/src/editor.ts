@@ -26,7 +26,7 @@ import {
   vorschauPixel,
   type VorschauModus,
 } from "./kartenVorschau";
-import { NPC_ART_NAMES } from "./npc";
+import { CHARAKTERZUG_NAMEN, NPC_ART_MENSCH, NPC_ART_NAMES, kannSammeln } from "./npc";
 import {
   NPC_ART_FARBEN,
   NPC_FORM,
@@ -240,7 +240,7 @@ function refreshMapList(): void {
   for (const m of maps) {
     const opt = document.createElement("option");
     opt.value = String(m.mapId);
-    opt.textContent = `${m.name} (#${m.mapId})${m.mapId === standard ? " – Standard" : ""}`;
+    opt.textContent = `${m.name} (#${m.mapId})${m.mapId === standard ? " – Standard" : ""}${m.pausiert ? " – pausiert" : ""}`;
     select.appendChild(opt);
   }
   if (currentMapId !== null) select.value = String(currentMapId);
@@ -282,12 +282,14 @@ function subscribeEntities(mapId: number): Promise<void> {
         tables.player.where((row) => row.mapId.eq(mapId)),
         tables.oekoVerlauf.where((row) => row.mapId.eq(mapId)),
         tables.bau.where((row) => row.mapId.eq(mapId)),
+        tables.kultivierung.where((row) => row.mapId.eq(mapId)),
       ]);
   });
 }
 
 async function selectMap(mapId: number): Promise<void> {
   currentMapId = mapId;
+  refreshKartenPause();
   selectNpc(null);
   selectPlayer(null);
   draggingNpcId = null;
@@ -372,7 +374,7 @@ function bindMapControls(): void {
   bindKartenVorschau();
 }
 
-// ---- Simulation: Pause und Zeitraffer (SimUhr, global für alle Karten) ----
+// ---- Simulation: Pause und Zeitraffer (SimUhr, global für alle Karten) und Pause einer Karte (WorldMeta) ----
 
 const ZEITRAFFER_MAX = 20; // wie ZEITRAFFER_MAX in Npcs.cs
 
@@ -392,11 +394,34 @@ function refreshSimulation(): void {
     ? `Pausiert bei Tick ${tick} – NPCs stehen, Spielzeit ruht (alle Karten).`
     : `Läuft – Tick ${tick}, ${uhr.faktor} Ticks pro Sekunde.`;
   knopf.disabled = false;
-  knopf.textContent = uhr.pausiert ? "Fortsetzen" : "Pausieren";
+  knopf.textContent = uhr.pausiert ? "Alle fortsetzen" : "Alle pausieren";
   knopf.classList.toggle("pausiert", uhr.pausiert);
   faktor.disabled = false;
   // Nicht während der Auswahl überschreiben (Liste ist offen = Fokus).
   if (document.activeElement !== faktor) faktor.value = String(uhr.faktor);
+  refreshKartenPause();
+}
+
+/** Pause nur der gewählten Karte (KartePausieren): Knopf und Statuszeile. */
+function refreshKartenPause(): void {
+  const status = document.getElementById("karte-pause-status")!;
+  const knopf = document.getElementById("karte-pause-button") as HTMLButtonElement;
+  const meta = currentMapId !== null ? connection?.db.worldMeta.MapId.find(currentMapId) : undefined;
+  const uhr = connection?.db.simUhr.Id.find(0);
+  if (!meta || !uhr) {
+    status.textContent = "-";
+    knopf.disabled = true;
+    return;
+  }
+  if (meta.pausiert) {
+    const minuten = Math.max(0, Math.round(Number(uhr.zeitUs - meta.pausiertSeitUs) / 60_000_000));
+    status.textContent = `Diese Karte ist pausiert (seit ${minuten} Spielminuten) – ihre NPCs stehen, nichts wächst nach. Beim Fortsetzen ist für sie keine Zeit vergangen.`;
+  } else {
+    status.textContent = uhr.pausiert ? "Diese Karte läuft mit, sobald die Simulation fortgesetzt wird." : "Diese Karte läuft.";
+  }
+  knopf.disabled = false;
+  knopf.textContent = meta.pausiert ? "Diese Karte fortsetzen" : "Diese Karte pausieren";
+  knopf.classList.toggle("pausiert", meta.pausiert);
 }
 
 function bindSimulationControls(): void {
@@ -416,6 +441,20 @@ function bindSimulationControls(): void {
     }
     faktor.blur();
     refreshSimulation();
+  });
+
+  const kartenKnopf = document.getElementById("karte-pause-button") as HTMLButtonElement;
+  kartenKnopf.addEventListener("click", async () => {
+    const meta = currentMapId !== null ? connection!.db.worldMeta.MapId.find(currentMapId) : undefined;
+    if (!meta) return;
+    kartenKnopf.disabled = true;
+    try {
+      await connection!.reducers.kartePausieren({ mapId: meta.mapId, pausieren: !meta.pausiert });
+      clearError();
+    } catch (exc) {
+      reportError(exc);
+    }
+    refreshKartenPause();
   });
 
   const knopf = document.getElementById("sim-pause-button") as HTMLButtonElement;
@@ -826,7 +865,52 @@ function drawNpcs(): void {
     ctx!.lineWidth = selected ? 2 : 1;
     ctx!.strokeStyle = selected ? "#fff" : npc.npcId === hoverNpcId ? "#ffe680" : kontrast(farbe) === "#000000" ? "#000" : "#bbb";
     ctx!.stroke();
+    if (npc.art === NPC_ART_MENSCH) {
+      const k = connection!.db.kultivierung.NpcId.find(npc.npcId);
+      if (k && kannSammeln(k)) {
+        // Gold = erwacht (Stufe 1+), hellblau = Qi-begabt geboren, noch nicht aufgestiegen.
+        formPfad(NPC_FORM, px, py, (selected ? radius + 1 : radius) + 2);
+        ctx!.lineWidth = 2;
+        ctx!.strokeStyle = k.stufe >= 1 ? RING_ERWACHT : RING_QI_BEGABT;
+        ctx!.stroke();
+      }
+    }
   }
+}
+
+const RING_ERWACHT = "#ffd23c";
+const RING_QI_BEGABT = "#7fd8ff";
+
+/** Kultivierung eines Menschen (Tabelle kultivierung) für die Auswahl-Info, mit Editor-Knöpfen. */
+function kultivierungHtml(npc: NpcRow): string {
+  const k = connection!.db.kultivierung.NpcId.find(npc.npcId);
+  if (!k) return zeile("Kultivierung", "noch keine (wird im nächsten Tick angelegt)");
+  let html = zeile("Qi", `${k.qi}/${k.qiMaximum}`);
+  html += balken(Number(k.qi) / Math.max(1, Number(k.qiMaximum)), null, kannSammeln(k) ? "" : "warn");
+  html += zeile("Stufe", k.stufe >= 1 ? `<b>${k.stufe}</b> (erwacht)` : "0");
+  html += zeile("Begabung", `${k.begabung} / 100`);
+  const sammeln = k.qiBegabt ? "ja, Qi-begabt geboren" : k.stufe >= 1 ? "ja, seit dem Erwachen" : "nein - nur durch Spenden";
+  html += zeile("Sammelt Qi", sammeln);
+  html += zeile("Charakterzug", CHARAKTERZUG_NAMEN[k.charakterzug] || "noch keiner (ab Stufe 1)");
+  html +=
+    `<div class="knopf-zeile">` +
+    `<button type="button" data-qi-aktion="begabt">${k.qiBegabt ? "Qi-Begabung entfernen" : "Qi-begabt machen"}</button>` +
+    `<button type="button" data-qi-aktion="fuellen">Qi auffüllen</button>` +
+    `</div>`;
+  return html;
+}
+
+/** Klicks auf die Knöpfe in der Auswahl-Info (per Delegation: die Info wird sekündlich neu geschrieben). */
+function bindKultivierungKnoepfe(): void {
+  document.getElementById("auswahl-info")!.addEventListener("click", (e) => {
+    const knopf = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-qi-aktion]");
+    if (!knopf || selectedNpcId === null) return;
+    const k = connection!.db.kultivierung.NpcId.find(selectedNpcId);
+    if (!k) return;
+    const begabt = knopf.dataset.qiAktion === "begabt" ? !k.qiBegabt : k.qiBegabt;
+    const qi = knopf.dataset.qiAktion === "fuellen" ? k.qiMaximum : k.qi;
+    connection!.reducers.menschQiSetzen({ npcId: selectedNpcId, qiBegabt: begabt, qi }).catch(reportError);
+  });
 }
 
 /** Kleines Legendensymbol in Artfarbe (CSS-Klassen in editor.css). */
@@ -1338,6 +1422,7 @@ function npcDetailHtml(npc: NpcRow): string {
   let html = `<b>${NPC_ART_NAMES[npc.art]}</b> #${npc.npcId}`;
   html += zeile("HP", `${npc.hp}/${npc.hpMaximum}`) + balken(npc.hp / Math.max(1, npc.hpMaximum), null, "");
   html += zeile("Position", `(${npc.posX}, ${npc.posY})`);
+  if (npc.art === NPC_ART_MENSCH) html += kultivierungHtml(npc);
 
   const e = ownEinblick();
   if (!e || e.npcId !== npc.npcId) return html + `<p class="editor-hint">Verhalten wird geladen...</p>`;
@@ -1418,6 +1503,7 @@ function playerDetailHtml(p: PlayerRow): string {
     zeile("HP", `${p.hp}/${p.hpMaximum}`) +
     balken(p.hp / Math.max(1, p.hpMaximum), null, "") +
     zeile("Qi", `${p.qi}/${p.qiMaximum}`) +
+    zeile("Begabung", p.begabung > 0 ? `${p.begabung} / 100` : "noch nicht gewürfelt (beim nächsten Login)") +
     zeile("Stufe", String(p.stufe)) +
     zeile("Tode", String(p.tode)) +
     zeile("Position", `(${p.posX.toFixed(1)}, ${p.posY.toFixed(1)})`)
@@ -1454,7 +1540,15 @@ function refreshBestand(): void {
     if (npc.art < arten) anzahl[npc.art]++;
     gesamt++;
   }
-  document.getElementById("bestand-summe")!.textContent = `${gesamt} NPCs`;
+  let begabt = 0;
+  let erwacht = 0;
+  for (const k of connection!.db.kultivierung.iter()) {
+    if (k.mapId !== currentMapId) continue;
+    if (k.qiBegabt) begabt++;
+    if (k.stufe >= 1) erwacht++;
+  }
+  document.getElementById("bestand-summe")!.textContent =
+    anzahl[NPC_ART_MENSCH] > 0 ? `${gesamt} NPCs · Kultivierung: ${begabt} Qi-begabt, ${erwacht} erwacht` : `${gesamt} NPCs`;
 
   const fenster = Number((document.getElementById("verlauf-fenster") as HTMLSelectElement).value) || 10;
   const verlauf = verlaufZeilen();
@@ -1574,6 +1668,7 @@ function refreshInfoPanel(): void {
 
 function bindInfoPanel(): void {
   document.getElementById("verlauf-fenster")!.addEventListener("change", refreshInfoPanel);
+  bindKultivierungKnoepfe();
   // Tabellen sekündlich auffrischen (ein NpcTick pro Sekunde) statt bei jedem der
   // hunderten Zeilen-Callbacks.
   window.setInterval(refreshInfoPanel, 1000);
@@ -1650,7 +1745,10 @@ function boot(): void {
       connection = conn;
 
       conn.db.worldMeta.onInsert(() => refreshMapList());
-      conn.db.worldMeta.onUpdate(() => refreshMapList());
+      conn.db.worldMeta.onUpdate(() => {
+        refreshMapList();
+        refreshKartenPause();
+      });
       conn.db.worldMeta.onDelete((_ctx, row) => karteVerschwunden(row.mapId));
       conn.db.standardMap.onInsert(() => refreshMapList());
       conn.db.standardMap.onUpdate(() => refreshMapList());
@@ -1674,6 +1772,8 @@ function boot(): void {
       });
 
       conn.db.bau.onInsert(() => scheduleRender());
+      conn.db.kultivierung.onInsert(() => scheduleRender());
+      conn.db.kultivierung.onUpdate(() => scheduleRender());
       conn.db.bau.onDelete(() => scheduleRender());
       conn.db.npc.onInsert(() => scheduleRender());
       conn.db.npc.onUpdate((_ctx, _old, row) => {

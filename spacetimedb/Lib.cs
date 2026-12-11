@@ -6,7 +6,7 @@ public static partial class Module
 {
     private const int WELT_BREITE   = 256;
     private const int WELT_HOEHE    = 256;
-    private const ulong QI_PRO_SAMMELN = 10;
+    private const ulong QI_PRO_SAMMELN = 10; // pro Klick bei QiFaktor 1 (Begabung 50, Stufe 0), siehe Kultivierung.cs
     private const ushort SPIELER_HP_START       = 100;
     private const ushort SPIELER_HP_PRO_STUFE   = 20;  // HpMaximum-Zuwachs pro gelungenem Durchbruch
 
@@ -96,6 +96,11 @@ public static partial class Module
         [SpacetimeDB.Default(0.5)]       public double Feuchtigkeit;
         [SpacetimeDB.Default((byte)0)]   public byte   Fluesse;
         [SpacetimeDB.Default((byte)1)]   public byte   GeneratorVersion; // 1 = alte Höhenbänder, 2 = Kartengenerator.cs
+        // Nur diese Karte angehalten (Editor-Reducer KartePausieren, Npcs.cs): der NpcTick überspringt sie,
+        // ihre Zeiten werden beim Fortsetzen um die Pausendauer verschoben. PausiertSeitUs = Spielzeit des
+        // Pausenbeginns (die "stehende Uhr" der Karte, KartenJetzt).
+        [SpacetimeDB.Default(false)]     public bool   Pausiert;
+        [SpacetimeDB.Default(0L)]        public long   PausiertSeitUs;
     }
 
     private const byte GENERATOR_VERSION = 2;
@@ -125,6 +130,9 @@ public static partial class Module
         public ushort HpMaximum;
         public uint   Tode;      // zählt Tode hoch - Clients erkennen daran Tod+Respawn (Hp allein wäre mehrdeutig)
         public bool   Online;    // Register/Login -> true, ClientDisconnected -> false; NPCs nehmen nur Online-Spieler wahr
+        // Sammelbegabung 1-100 wie bei NPC-Menschen (QiFaktor). 0 = noch nicht gewürfelt (Spieler von vor dem
+        // 11.12.2026) - Login und QiSammeln würfeln nach. Angehängt mit Default, damit die DB migriert.
+        [SpacetimeDB.Default((byte)0)] public byte Begabung;
     }
 
     // Not Public: password hashes must never be readable via the public SQL/subscription
@@ -315,7 +323,8 @@ public static partial class Module
             Hp        = SPIELER_HP_START,
             HpMaximum = SPIELER_HP_START,
             Tode      = 0,
-            Online    = true
+            Online    = true,
+            Begabung  = BegabungWuerfeln(ctx),
         });
         ctx.Db.Credential.Insert(new Credential { PlayerId = playerId, PasswordHash = passwordHash });
         ctx.Db.PlayerSession.Insert(new PlayerSession { Identity = ctx.Sender, PlayerId = playerId });
@@ -350,6 +359,7 @@ public static partial class Module
 
                 var p = player;
                 p.Online = true;
+                if (p.Begabung == 0) p.Begabung = BegabungWuerfeln(ctx);
                 ctx.Db.Player.PlayerId.Update(p);
             }
 
@@ -506,7 +516,10 @@ public static partial class Module
         var player = ctx.Db.Player.PlayerId.Find(SenderPlayerId(ctx));
         if (player == null) return;
         var p = player.Value;
-        p.Qi  = Math.Min(p.Qi + QI_PRO_SAMMELN, p.QiMaximum);
+        if (p.Begabung == 0) p.Begabung = BegabungWuerfeln(ctx);
+        // Begabung und Stufe bestimmen die Menge (QiFaktor, gleiche Formel wie bei NPC-Menschen), mindestens 1.
+        ulong menge = Math.Max(1UL, (ulong)Math.Round(QI_PRO_SAMMELN * QiFaktor(p.Begabung, p.Stufe)));
+        p.Qi  = Math.Min(p.Qi + menge, p.QiMaximum);
         ctx.Db.Player.PlayerId.Update(p);
     }
 
@@ -518,14 +531,13 @@ public static partial class Module
         var p = player.Value;
         if (p.Qi < p.QiMaximum) return;
 
-        float[] chancen = { 0.85f, 0.60f, 0.35f, 0.15f };
-        float chance    = p.Stufe < chancen.Length ? chancen[p.Stufe] : 0.10f;
-        bool erfolg     = new Random().NextDouble() < chance;
+        // Gleiche Chancen wie bei NPC-Menschen (Kultivierung.cs); ctx.Rng hält den Reducer deterministisch.
+        bool erfolg = ctx.Rng.NextDouble() < DurchbruchChance(p.Stufe);
 
         if (erfolg)
         {
             p.Stufe++;
-            p.QiMaximum = (ulong)(p.QiMaximum * 1.5);
+            p.QiMaximum = (ulong)(p.QiMaximum * QI_MAXIMUM_FAKTOR);
             p.Qi        = 0;
             p.HpMaximum = (ushort)Math.Min(p.HpMaximum + SPIELER_HP_PRO_STUFE, ushort.MaxValue);
             p.Hp        = p.HpMaximum;

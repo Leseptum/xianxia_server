@@ -129,20 +129,27 @@ export class GameClient {
     conn.db.npc.onUpdate((_ctx, _old, row) => this.session?.applyNpc(row));
     conn.db.npc.onDelete((_ctx, row) => this.session?.removeNpc(row.npcId));
 
+    conn.db.kultivierung.onInsert((_ctx, row) => this.session?.applyKultivierung(row));
+    conn.db.kultivierung.onUpdate((_ctx, _old, row) => this.session?.applyKultivierung(row));
+    conn.db.kultivierung.onDelete((_ctx, row) => this.session?.removeKultivierung(row.npcId));
+
     // Nur Updates: die initialen 65536 Kacheln kommen als Inserts und werden von loadWorld
     // gesammelt eingelesen; danach ändern sich Kacheln nur noch über den Karteneditor.
     conn.db.worldTile.onUpdate((_ctx, _old, row) => this.session?.applyTile(row));
   }
 }
 
-/** NPCs der eigenen Karte (serverseitig gefiltert). */
+/** NPCs der eigenen Karte und die Kultivierung ihrer Menschen (serverseitig gefiltert). */
 function subscribeMap(conn: DbConnection, mapId: number): Promise<void> {
   return new Promise((resolve, reject) => {
     conn
       .subscriptionBuilder()
       .onApplied(() => resolve())
       .onError((ctx) => reject(ctx.event ?? new Error("Subscription auf npc fehlgeschlagen")))
-      .subscribe([tables.npc.where((row) => row.mapId.eq(mapId))]);
+      .subscribe([
+        tables.npc.where((row) => row.mapId.eq(mapId)),
+        tables.kultivierung.where((row) => row.mapId.eq(mapId)),
+      ]);
   });
 }
 

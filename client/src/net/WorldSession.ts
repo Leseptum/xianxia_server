@@ -1,5 +1,10 @@
 import type { DbConnection } from "../module_bindings";
-import type { Npc as NpcRow, Player as PlayerRow, WorldTile as WorldTileRow } from "../module_bindings/types";
+import type {
+  Kultivierung as KultivierungRow,
+  Npc as NpcRow,
+  Player as PlayerRow,
+  WorldTile as WorldTileRow,
+} from "../module_bindings/types";
 import { isWalkableBoden, type WorldGrid } from "../world";
 import type { Point } from "../logic/projection";
 import { PredictedPosition, type Direction } from "../logic/movement";
@@ -39,6 +44,8 @@ export class WorldSession {
   readonly mapId: number;
   readonly players = new Map<bigint, PlayerRow>();
   readonly npcs = new Map<bigint, NpcRow>();
+  /** Qi/Stufe/Charakterzug der Menschen dieser Karte (NpcId -> Zeile), serverseitig gefiltert. */
+  readonly kultivierung = new Map<bigint, KultivierungRow>();
   private readonly local: PredictedPosition;
 
   constructor(
@@ -56,6 +63,9 @@ export class WorldSession {
     }
     for (const row of conn.db.npc.iter()) {
       if (row.mapId === this.mapId) this.npcs.set(row.npcId, row);
+    }
+    for (const row of conn.db.kultivierung.iter()) {
+      if (row.mapId === this.mapId) this.kultivierung.set(row.npcId, row);
     }
   }
 
@@ -196,6 +206,18 @@ export class WorldSession {
 
   removeNpc(npcId: bigint): void {
     if (this.npcs.delete(npcId)) this.events.emit("npcRemoved", npcId);
+  }
+
+  /** Kultivierung eines Menschen geändert: als npcChanged melden, damit Label/Ring neu gesetzt werden. */
+  applyKultivierung(row: KultivierungRow): void {
+    if (row.mapId !== this.mapId) return;
+    this.kultivierung.set(row.npcId, row);
+    const npc = this.npcs.get(row.npcId);
+    if (npc) this.events.emit("npcChanged", npc);
+  }
+
+  removeKultivierung(npcId: bigint): void {
+    this.kultivierung.delete(npcId);
   }
 
   applyTile(row: WorldTileRow): void {

@@ -489,3 +489,10 @@
 .npc-anzahl input {
   width: 56px;
 }
+
+/* Editor-Knöpfe in der Auswahl-Info (Kultivierung eines Menschen). */
+.info-block .knopf-zeile {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}

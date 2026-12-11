@@ -86,20 +86,24 @@ else
 fi
 PLAYER_ID="$(echo "$row" | jq -r '.[0]')"
 
-echo "=== 2. qi_sammeln increments by 10, clamps at qi_maximum ==="
+echo "=== 2. qi_sammeln adds max(1, round(10 * begabung / 50)) on stage 0, clamps at qi_maximum ==="
 QI_BEFORE="$(echo "$row" | jq '.[1]')"
 call qi_sammeln
 sleep 0.2
-row="$(sql_row "SELECT qi, qi_maximum FROM player WHERE player_id = $PLAYER_ID")"
+row="$(sql_row "SELECT qi, qi_maximum, begabung FROM player WHERE player_id = $PLAYER_ID")"
 QI_AFTER="$(echo "$row" | jq '.[0]')"
-if [[ "$QI_AFTER" -eq $((QI_BEFORE + 10)) ]]; then
-  ok "qi went $QI_BEFORE -> $QI_AFTER"
+BEGABUNG="$(echo "$row" | jq '.[2]')"
+# begabung/5 never ends in .5, so round() is (begabung + 2) / 5 in integer math.
+MENGE=$(( (BEGABUNG + 2) / 5 )); (( MENGE < 1 )) && MENGE=1
+if (( BEGABUNG >= 1 && BEGABUNG <= 100 )) && [[ "$QI_AFTER" -eq $((QI_BEFORE + MENGE)) ]]; then
+  ok "begabung $BEGABUNG: qi went $QI_BEFORE -> $QI_AFTER"
 else
-  bad "expected qi $QI_BEFORE -> $((QI_BEFORE + 10)), got $QI_AFTER"
+  bad "expected begabung 1-100 and qi $QI_BEFORE -> $((QI_BEFORE + MENGE)), got begabung $BEGABUNG, qi $QI_AFTER"
 fi
 
 QI_MAXIMUM="$(echo "$row" | jq '.[1]')"
-for _ in $(seq 1 12); do call qi_sammeln; sleep 0.1; done
+KLICKS=$(( (QI_MAXIMUM - QI_AFTER + MENGE - 1) / MENGE + 1 ))
+for _ in $(seq 1 "$KLICKS"); do call qi_sammeln; sleep 0.1; done
 row="$(sql_row "SELECT qi FROM player WHERE player_id = $PLAYER_ID")"
 QI_AFTER="$(echo "$row" | jq '.[0]')"
 if [[ "$QI_AFTER" -eq "$QI_MAXIMUM" ]]; then
@@ -204,8 +208,8 @@ for _ in $(seq 1 40); do
     success=true
     break
   fi
-  # a failed attempt halves qi to qi_maximum/2 - refill before retrying
-  for _ in $(seq 1 12); do call qi_sammeln; sleep 0.05; done
+  # a failed attempt halves qi to qi_maximum/2 - refill before retrying (MENGE per click, see step 2)
+  for _ in $(seq 1 $(( (QI_MAXIMUM_BEFORE / 2 + MENGE - 1) / MENGE + 1 ))); do call qi_sammeln; sleep 0.05; done
 done
 if $success; then
   QI_MAXIMUM_AFTER="$(echo "$row" | jq '.[1]')"

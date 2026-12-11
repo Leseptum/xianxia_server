@@ -19,6 +19,8 @@ export const AKTION_NAMEN = [
   "jagt mit dem Rudel",
   "geht zum Bau (paarungsbereit)",
   "sucht einen Bauplatz",
+  "meditiert (sammelt Qi)",
+  "spendet Qi",
 ];
 
 export const AUSDAUER_NAMEN = ["kann nicht sprinten", "erholt", "sprintet", "erschöpft"];

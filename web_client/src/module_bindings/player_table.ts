@@ -23,4 +23,5 @@ export default __t.row({
   hpMaximum: __t.u16().name("hp_maximum"),
   tode: __t.u32(),
   online: __t.bool(),
+  begabung: __t.u8(),
 });

@@ -7,7 +7,7 @@ import { directionFromKeys } from "../logic/movement";
 import { pinchZoom, startZoom, TouchSteuerung } from "../logic/touch";
 import { chebyshev } from "../logic/interpolation";
 import { mapBounds, tileToWorld, type TileMetrics, type Point } from "../logic/projection";
-import { NPC_ART_NAMES, NPC_FARBEN } from "../npc";
+import { NPC_ART_MENSCH, NPC_ART_NAMES, NPC_FARBEN, menschTitel } from "../npc";
 import { createGround, type Ground } from "../view/ground";
 import { EntityView, type EntityStyle } from "../view/EntityView";
 import { TEXTURES } from "../view/textures";
@@ -20,7 +20,10 @@ const CAMERA_OFFSET_Y = 20;
 // Farben wie web_client (eigener Spieler gelb, andere magenta, NPCs nach Art).
 const LOCAL_STYLE: EntityStyle = { texture: TEXTURES.player, tint: 0xffd23c, ring: 0xffd23c, depthBias: 0.5 };
 const REMOTE_STYLE: EntityStyle = { texture: TEXTURES.player, tint: 0xc850dc };
-const NPC_ART_MENSCH = 2; // NpcArt.Mensch: menschliche Figur statt Tier
+// Menschen bekommen die Spielerfigur statt der Tierfigur. Ring: golden ab Stufe 1 (erwacht),
+// hellblau für Qi-begabt Geborene, die noch nicht aufgestiegen sind.
+const RING_ERWACHT = 0xffd23c;
+const RING_QI_BEGABT = 0x7fd8ff;
 const npcStyle = (art: number): EntityStyle => ({
   texture: art === NPC_ART_MENSCH ? TEXTURES.player : TEXTURES.creature,
   tint: Phaser.Display.Color.HexStringToColor(NPC_FARBEN[art] ?? "#ffffff").color,
@@ -142,8 +145,14 @@ export class WorldScene extends Phaser.Scene {
     } else {
       view.moveTo(row.posX, row.posY, now, CONFIG.NPC_MOVE_MS, CONFIG.SNAP_DISTANCE);
     }
-    const art = NPC_ART_NAMES[row.art] ?? `Art ${row.art}`;
-    view.setLabel(`${art} ${row.hp}/${row.hpMaximum}`);
+    if (row.art === NPC_ART_MENSCH) {
+      const k = this.session.kultivierung.get(row.npcId);
+      view.setLabel(`${menschTitel(k)} ${row.hp}/${row.hpMaximum}`);
+      view.setRing(k && k.stufe >= 1 ? RING_ERWACHT : k?.qiBegabt ? RING_QI_BEGABT : undefined);
+    } else {
+      const art = NPC_ART_NAMES[row.art] ?? `Art ${row.art}`;
+      view.setLabel(`${art} ${row.hp}/${row.hpMaximum}`);
+    }
     view.setHp(row.hp, row.hpMaximum);
   }
 

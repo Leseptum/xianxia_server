@@ -25,4 +25,6 @@ export default __t.row({
   feuchtigkeit: __t.f64(),
   fluesse: __t.u8(),
   generatorVersion: __t.u8().name("generator_version"),
+  pausiert: __t.bool(),
+  pausiertSeitUs: __t.i64().name("pausiert_seit_us"),
 });

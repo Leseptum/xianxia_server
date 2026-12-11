@@ -28,6 +28,8 @@ public static partial class Module
         Rudeljagd        = 11, // läuft auf die Beute eines jagenden Rudelmitglieds mit
         ZumBau           = 12, // paarungsbereit: geht zum Bau der Gruppe bzw. wartet dort
         BauSuchen        = 13, // Gruppe ohne Bau: zieht zu einem freien Bauplatz und gräbt
+        Meditieren       = 14, // sammelfähiger Mensch, satt und untätig: sammelt Qi (Kultivierung.cs)
+        QiSpenden        = 15, // geht zu einem Menschen ohne Sammelfähigkeit und spendet ihm Qi
     }
 
     private enum Ausdauer : byte
@@ -173,6 +175,7 @@ public static partial class Module
     {
         var z = Zaehler(k.MapId);
         VerhaltenLoggen(k);
+        KultivierungLoggen(k);
         RudelzieleAufraeumen(jetzt);
         BauzieleAufraeumen(jetzt);
         UmwegeAufraeumen(jetzt);
@@ -206,7 +209,7 @@ public static partial class Module
     // Zeile "Verhalten Karte N" neben "Oeko Karte N" erklärt, WARUM sich ein Bestand ändert
     // (z. B. hungrige Jäger, die nichts tun, oder Jagden ohne Annäherung). Nur Modulspeicher,
     // wie OekoZaehler. Auswertung über die Zeit: scripts/oeko_log.py.
-    private const int AKTIONEN = 14; // Anzahl Werte in Aktion
+    private const int AKTIONEN = 16; // Anzahl Werte in Aktion
 
     private sealed class VerhaltenZaehler
     {
@@ -252,7 +255,7 @@ public static partial class Module
     private static readonly string[] AKTION_KURZ =
     {
         "?", "nichts", "wandert", "verteidigt", "alarmflucht", "flucht", "jagd", "frisst", "futtersuche",
-        "streifzug", "zusammenhalt", "rudeljagd", "zumbau", "bausuche",
+        "streifzug", "zusammenhalt", "rudeljagd", "zumbau", "bausuche", "meditiert", "spendet",
     };
 
     // Am Ende von KarteTicken (NPC-Teil), einmal pro Tick und Karte.
@@ -421,7 +424,7 @@ public static partial class Module
             return;
         }
 
-        var zeile = EinblickBerechnen(ctx.Sender, npc.Value, zustand.Value, SimJetzt(ctx),
+        var zeile = EinblickBerechnen(ctx.Sender, npc.Value, zustand.Value, KartenJetzt(ctx, npc.Value.MapId),
             Aktion.Unbekannt, false, 0, 0, 0);
         if (ctx.Db.NpcEinblick.Beobachter.Find(ctx.Sender) != null) ctx.Db.NpcEinblick.Beobachter.Update(zeile);
         else ctx.Db.NpcEinblick.Insert(zeile);
