@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHARAKTERZUG_NAMEN, kannSammeln, menschTitel } from "./npc";
+import { CHARAKTERZUG_NAMEN, kannSammeln, lebensdauerMitStufe, menschTitel } from "./npc";
 
 describe("menschTitel", () => {
   it("names an ordinary human without row or cultivation", () => {
@@ -30,5 +30,13 @@ describe("CHARAKTERZUG_NAMEN", () => {
     expect(CHARAKTERZUG_NAMEN).toHaveLength(13);
     expect(CHARAKTERZUG_NAMEN[0]).toBe("");
     expect(CHARAKTERZUG_NAMEN.slice(1).every((n) => n.startsWith("Der "))).toBe(true);
+  });
+});
+
+describe("lebensdauerMitStufe", () => {
+  it("adds the full base lifespan per stage", () => {
+    expect(lebensdauerMitStufe(3600, 0)).toBe(3600);
+    expect(lebensdauerMitStufe(3600, 1)).toBe(7200);
+    expect(lebensdauerMitStufe(3600, 9)).toBe(36000);
   });
 });

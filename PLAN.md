@@ -18,6 +18,7 @@ Technische Details stehen in `CLAUDE.md`, die Versuchsprotokolle in `../versuche
 | 20.11.–01.12. | NPC-Ökologie: Hunger/Jagd/Fortpflanzung, Rudel/Herden, Sippen mit Siedlungen, Kampf gegen Spieler, Ruf, Spieluhr mit Zeitraffer, Gehege-Versuche |
 | 07.12. | Alle Arten außer Hase und Wolf entfernt (Tiger, Menschen samt Sippen/Siedlungen/Ruf, Fabelwesen) – auf der offenen Karte „test0.5“ wuchsen Wanderer/Räuber auf ~20.000, alle Raubtiere verhungerten |
 | 10.12. | Menschen zurück, erstmal nur als Familien mit Langhaus (2×1 auf Gras, über das Bau-System) – noch keine Sippen, Siedlungen oder Handel |
+| 12.12. | Charakterzüge: Stufe-1-Wirkungen der 12 Archetypen (`CHARAKTERZUEGE.md`), Stufen-Balance (+100 % Leben pro Stufe; Qi-Bedarf bleibt ×1,5) |
 | 11.12. | Kultivierung der Menschen: 1:100 Qi-begabt, Meditieren, gezielte Qi-Spenden, Durchbruch, Erwachen auf Stufe 1 mit Charakterzug (12 Archetypen); Sammelbegabung auch für Spieler |
 
 ### Was das Spiel heute kann
@@ -31,14 +32,14 @@ Technische Details stehen in `CLAUDE.md`, die Versuchsprotokolle in `../versuche
 **Welt**
 - 256×256-Karten aus Höhen-Rauschen, 6 Biome, mehrere Karten parallel
 - 3 NPC-Arten: Hase (Herden, Pflanzenfresser), Wolf (Rudel, jagt Hasen) und Mensch (Familien mit Langhaus, Allesfresser, jagt Hasen) – die übrigen Arten und die Sippen wurden am 07.12.2026 entfernt, Menschen kamen am 10.12.2026 ohne Sippen zurück
-- Kultivierung der Menschen: 1 von 100 Qi-begabt, meditiert satt und untätig, spendet Qi gezielt an Menschen ohne eigene Sammelfähigkeit; ab Stufe 1 erwacht der Mensch (Charakterzug aus 12 Archetypen, Wirkung folgt) und sammelt selbst
+- Kultivierung der Menschen: 1 von 100 Qi-begabt, meditiert satt und untätig, spendet Qi gezielt an Menschen ohne eigene Sammelfähigkeit; ab Stufe 1 erwacht der Mensch (Charakterzug aus 12 Archetypen mit Stufe-1-Wirkungen, siehe `CHARAKTERZUEGE.md`) und sammelt selbst
 - Verhalten als Daten (`NPC_VERHALTEN`): Wahrnehmung, Beute/Bedrohung, Sprint/Ausdauer, Hunger aus Körpermasse, Fortpflanzung, Baue (Revier), Gruppen
 - Jede Kachel hat Biom (Generatorwert) und Boden (Begehbarkeit, Ressourcen); Kräuter wachsen nach, abgegrastes Gras wird Erde und erholt sich (seit 07.12.2026, vorher Ebene → Strand)
 
 **Werkzeuge**
 - Karteneditor: Terrain, Rechteck-Füllung, NPCs/Gruppen, Spieler verschieben, Karten anlegen, Zeitraffer
 - Beobachtung: `NpcEinblick` (live, was ein NPC denkt), `OekoVerlauf` (Population pro Spielminute), Artprofile
-- Skripte: Smoketest, Relogin-Test, NPC-Kampf-Test, Tick-Dauer, Ökologie-Log-Auswertung
+- Skripte: Smoketest, Relogin-Test, NPC-Kampf-Test, Tick-Dauer und -Phasen, handeln nach Zweigen, Ökologie-Log-Auswertung
 
 ### Umfang
 
@@ -107,6 +108,7 @@ Gebiet 6 fiel auf 6 Wölfe.
 |---|---|
 | ~600 (frische Karte) | 30–60 ms |
 | ~1.700 | ~100 ms |
+| ~3.650 Menschen (fast alle kultivierend, 12.12.) | ~570–800 ms |
 | ~6.600 | ~1,5 s |
 | ~8.800 | ~1,9 s |
 
@@ -143,6 +145,8 @@ Spieler-Kernschleife sein – und die Welt liefert die Rohstoffe dafür (Kräute
 
 - [x] ~~Gehege-Versuche für Tiger, Fabelwesen, Sippen~~ – Arten am 07.12.2026 entfernt
 - [ ] Ganze offene Karte (ohne Gehege) über mehrere Stunden: Bleiben Hase und Wolf erhalten?
+- [ ] **Offen (12.12.2026): Erweckungs-Kette der Menschen.** Jeder Erwachte sammelt und spendet; bei Tausenden Spendern bekommt jedes Neugeborene schnell 100 Qi und erwacht (85 %). Auf Karte 2 sind nur noch ~12 von ~3.650 Menschen auf Stufe 0, die 1:100-Begabung zählt nicht mehr, die längeren Leben ließen den Bestand von ~1.000 auf ~3.650 wachsen (seitdem flach). Vorschläge: A Spenden nur in der Familie, B Chance auf Stufe 1 für Nicht-Begabte nach Begabung (empfohlen), C nur Begabte schaffen Stufe 1. Außerdem: die 188–298 Menschen über Stufe 10 aus der ×1,1-Phase zurücksetzen oder lassen.
+- [ ] **Tick der Menschen** (gemessen 12.12.2026, `scripts/handeln_zweige.py`): ~135 µs pro Mensch in `handeln` (Tiere ~31 µs), Tick ~570–800 ms bei ~3.650 Menschen, der Editor ruckelt bei Zeitraffer 20. Vorgeschlagen, nicht gebaut: Spenden-Suche merkt sich „kein Empfänger" (~40 % von handeln), `HeldenAlarm` über eine Liste der Angegriffenen pro Tick, Meditieren in 10-Tick-Blöcken (~10× weniger `Kultivierung`-Updates an alle Abonnenten).
 - [ ] **Offen (Nutzer, 11.12.2026): erst nach dem Ausbau der Menschen** – Menschen zusammen mit Hasen und Wölfen auf Karte 1 setzen und beobachten. Bisher nur allein auf Karte 2: ~600, begrenzt durch den Platz für Langhäuser. Fragen: Wächst die Zahl der Familien unbegrenzt (nur Gras-Platz und Kräuter bremsen), verdrängen sie die Wölfe über die Hasen? Stellschrauben: `BauAbstand` 6, `ReproCooldownS` 900, `TeilenAb` 7
 - [ ] Kleine Populationen absichern (Gebiet 9/6 starben nach Stunden doch aus) – z. B. Zuwanderung vom Kartenrand oder seltener Neu-Spawn bei Aussterben
 - [ ] Performance: Ziel festlegen (z. B. ≤ 300 ms bei normaler Kartenbelegung); Positions-Schreiben der NPCs reduzieren (nur sichtbare/bewegte), um Tick und Commitlog zu entlasten

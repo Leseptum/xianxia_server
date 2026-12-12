@@ -496,3 +496,8 @@
   gap: 6px;
   margin-top: 6px;
 }
+
+/* Gesperrte (erst auf höherer Stufe aktive) Wirkungen eines Charakterzugs. */
+.info-block .leise {
+  opacity: 0.55;
+}

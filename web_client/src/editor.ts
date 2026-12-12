@@ -26,7 +26,7 @@ import {
   vorschauPixel,
   type VorschauModus,
 } from "./kartenVorschau";
-import { CHARAKTERZUG_NAMEN, NPC_ART_MENSCH, NPC_ART_NAMES, kannSammeln } from "./npc";
+import { CHARAKTERZUG_NAMEN, NPC_ART_MENSCH, NPC_ART_NAMES, kannSammeln, lebensdauerMitStufe } from "./npc";
 import {
   NPC_ART_FARBEN,
   NPC_FORM,
@@ -45,6 +45,7 @@ import {
   name,
   sparklinePunkte,
   verlaufSummieren,
+  zugWirkungen,
 } from "./editorInfo";
 
 const BIOM_NAMES: Record<number, string> = {
@@ -892,10 +893,27 @@ function kultivierungHtml(npc: NpcRow): string {
   const sammeln = k.qiBegabt ? "ja, Qi-begabt geboren" : k.stufe >= 1 ? "ja, seit dem Erwachen" : "nein - nur durch Spenden";
   html += zeile("Sammelt Qi", sammeln);
   html += zeile("Charakterzug", CHARAKTERZUG_NAMEN[k.charakterzug] || "noch keiner (ab Stufe 1)");
+  if (k.charakterzug !== 0) {
+    const { aktiv, gesperrt } = zugWirkungen(k.charakterzug, k.stufe);
+    const liste =
+      aktiv.map((w) => escapeHtml(w.text)).join("<br>") +
+      gesperrt.map((w) => `<br><span class="leise">ab Stufe ${w.stufe}: ${escapeHtml(w.text)}</span>`).join("");
+    html += zeile("Wirkungen", liste || `<span class="leise">noch keine umgesetzt</span>`);
+  }
   html +=
     `<div class="knopf-zeile">` +
     `<button type="button" data-qi-aktion="begabt">${k.qiBegabt ? "Qi-Begabung entfernen" : "Qi-begabt machen"}</button>` +
     `<button type="button" data-qi-aktion="fuellen">Qi auffüllen</button>` +
+    `</div>`;
+  // Zum Testen: Charakterzug und Stufe direkt setzen (MenschZugSetzen).
+  const optionen = CHARAKTERZUG_NAMEN.map(
+    (n, i) => `<option value="${i}"${i === k.charakterzug ? " selected" : ""}>${i === 0 ? "– keiner –" : escapeHtml(n)}</option>`
+  ).join("");
+  html +=
+    `<div class="knopf-zeile">` +
+    `<select id="zug-select">${optionen}</select>` +
+    `<input type="number" id="zug-stufe" min="0" max="30" value="${k.stufe}" style="width:3.5em" title="Stufe">` +
+    `<button type="button" data-qi-aktion="zug">Zug setzen</button>` +
     `</div>`;
   return html;
 }
@@ -907,6 +925,17 @@ function bindKultivierungKnoepfe(): void {
     if (!knopf || selectedNpcId === null) return;
     const k = connection!.db.kultivierung.NpcId.find(selectedNpcId);
     if (!k) return;
+    if (knopf.dataset.qiAktion === "zug") {
+      const zug = Number((document.getElementById("zug-select") as HTMLSelectElement).value);
+      let stufe = Number((document.getElementById("zug-stufe") as HTMLInputElement).value) || 0;
+      if (zug !== 0 && stufe === 0) stufe = 1; // ein Zug gibt es erst ab Stufe 1
+      if (zug === 0) stufe = 0;
+      connection!.reducers
+        .menschZugSetzen({ npcId: selectedNpcId, charakterzug: zug, stufe })
+        .then(clearError)
+        .catch(reportError);
+      return;
+    }
     const begabt = knopf.dataset.qiAktion === "begabt" ? !k.qiBegabt : k.qiBegabt;
     const qi = knopf.dataset.qiAktion === "fuellen" ? k.qiMaximum : k.qi;
     connection!.reducers.menschQiSetzen({ npcId: selectedNpcId, qiBegabt: begabt, qi }).catch(reportError);
@@ -1447,11 +1476,14 @@ function npcDetailHtml(npc: NpcRow): string {
   }
 
   if (profil && profil.lebensdauerS > 0) {
+    // Menschen leben pro Kultivierungsstufe länger (lebensdauerMitStufe).
+    const stufe = npc.art === NPC_ART_MENSCH ? connection!.db.kultivierung.NpcId.find(npc.npcId)?.stufe ?? 0 : 0;
+    const leben = lebensdauerMitStufe(profil.lebensdauerS, stufe);
     html += zeile(
       "Alter",
-      `${formatDauer(e.alterS)} von ${formatDauer(profil.lebensdauerS)} ${e.erwachsen ? "(erwachsen)" : `(erwachsen ab ${formatDauer(profil.erwachsenAbS)})`}`
+      `${formatDauer(e.alterS)} von ${formatDauer(leben)}${stufe > 0 ? ` (Stufe ${stufe})` : ""} ${e.erwachsen ? "(erwachsen)" : `(erwachsen ab ${formatDauer(profil.erwachsenAbS)})`}`
     );
-    html += balken(e.alterS / profil.lebensdauerS, profil.erwachsenAbS / profil.lebensdauerS, e.alterS > profil.lebensdauerS ? "krit" : "");
+    html += balken(e.alterS / leben, profil.erwachsenAbS / leben, e.alterS > leben ? "krit" : "");
   } else if (profil) {
     html += zeile("Alter", `${formatDauer(e.alterS)} (unsterblich)`);
   } else {
@@ -1513,6 +1545,10 @@ function playerDetailHtml(p: PlayerRow): string {
 function refreshAuswahl(): void {
   const el = document.getElementById("auswahl-info");
   if (!el || !connection) return;
+  // Nicht neu zeichnen, während in der Auswahl-Info ein Feld bedient wird (Zug-Auswahl, Stufe) - sonst
+  // setzt die sekündliche Auffrischung die Eingabe zurück.
+  const fokus = document.activeElement;
+  if (fokus && el.contains(fokus) && (fokus.tagName === "SELECT" || fokus.tagName === "INPUT")) return;
   if (selectedNpcId !== null) {
     const npc = connection.db.npc.NpcId.find(selectedNpcId);
     el.innerHTML = npc ? npcDetailHtml(npc) : "NPC nicht mehr vorhanden.";

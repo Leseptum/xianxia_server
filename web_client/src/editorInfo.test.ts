@@ -9,9 +9,26 @@ import {
   naechsterPunkt,
   sparklinePunkte,
   verlaufSummieren,
+  zugWirkungen,
+  ZUG_WIRKUNGEN,
   type VerlaufZeile,
 } from "./editorInfo";
-import { NPC_ART_NAMES } from "./npc";
+import { CHARAKTERZUG_NAMEN, NPC_ART_NAMES } from "./npc";
+
+describe("ZUG_WIRKUNGEN", () => {
+  it("has one entry per character trait plus 'none'", () => {
+    expect(ZUG_WIRKUNGEN).toHaveLength(CHARAKTERZUG_NAMEN.length);
+    expect(ZUG_WIRKUNGEN[0]).toEqual([]);
+  });
+
+  it("splits effects by the human's stage", () => {
+    const unschuldiger = zugWirkungen(1, 1);
+    expect(unschuldiger.aktiv).toHaveLength(1);
+    expect(unschuldiger.gesperrt.map((w) => w.stufe)).toEqual([3]);
+    expect(zugWirkungen(1, 3).gesperrt).toHaveLength(0);
+    expect(zugWirkungen(99, 5)).toEqual({ aktiv: [], gesperrt: [] });
+  });
+});
 
 function zeile(minute: number, geboren: number[]): VerlaufZeile {
   const leer = [0, 0];

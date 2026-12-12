@@ -214,7 +214,8 @@ done
 if $success; then
   QI_MAXIMUM_AFTER="$(echo "$row" | jq '.[1]')"
   QI_AFTER="$(echo "$row" | jq '.[0]')"
-  expected_max=$(( QI_MAXIMUM_BEFORE * 3 / 2 ))
+  # QiMaximumFuerStufe: round(100 * 1.5^stufe)
+  expected_max=$(awk -v s="$STUFE_NOW" 'BEGIN { printf "%d", int(100 * 1.5^s + 0.5) }')
   if [[ "$QI_MAXIMUM_AFTER" -eq "$expected_max" ]] && [[ "$QI_AFTER" -eq 0 ]]; then
     ok "durchbruch succeeded: stufe $STUFE_BEFORE -> $STUFE_NOW, qi_maximum $QI_MAXIMUM_BEFORE -> $QI_MAXIMUM_AFTER, qi reset to 0"
   else

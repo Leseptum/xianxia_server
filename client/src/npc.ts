@@ -36,6 +36,14 @@ export interface KultivierungAnzeige {
   charakterzug: number;
 }
 
+/** Kultivierung verlängert das Leben: +100 % pro Stufe (LEBEN_PRO_STUFE in Kultivierung.cs). */
+export const LEBEN_PRO_STUFE = 1.0;
+
+/** Lebensdauer eines Menschen auf dieser Stufe, aus der Grund-Lebensdauer seiner Art (npc_profil). */
+export function lebensdauerMitStufe(basisS: number, stufe: number): number {
+  return Math.round(basisS * (1 + LEBEN_PRO_STUFE * stufe));
+}
+
 /** Sammelt selbst Qi: von Geburt an Qi-begabt oder schon auf Stufe 1 erwacht (KannSammeln im Server). */
 export function kannSammeln(k: KultivierungAnzeige): boolean {
   return k.qiBegabt || k.stufe >= 1;

@@ -1,0 +1,158 @@
+# Charakterzüge (Archetypen)
+
+Entwurf, wird Typ für Typ mit dem Nutzer festgelegt (seit 11.12.2026). Quelle der 12 Archetypen: `notiz.txt`.
+
+## Stand der Umsetzung
+
+- **12.12.2026 – Phase A + B umgesetzt** (`spacetimedb/Charakterzuege.cs`): Stufen-Balance (+100 % Leben pro Stufe;
+  Qi-Maximum bleibt ×1,5 pro Stufe – ×1,1 ließ die Besten in einer Stunde auf Stufe 30 steigen) und alle Stufe-1-Wirkungen außer Herrscher (Herrschaft) und Schöpfer (Ressourcen),
+  dazu „Tiere vertrauen ihm“ des Unschuldigen ab Stufe 3. Im Editor: Zug/Stufe setzen und Wirkungen ansehen.
+- **Offen vor C (Beobachtung 12.12.2026, Karte 2)**: Fast jeder Mensch erwacht – die Spenden der vielen Erwachten
+  bringen jedes Neugeborene schnell auf Stufe 1 (nur ~12 von ~3.650 noch auf Stufe 0). Die Züge sind dadurch keine
+  Besonderheit mehr, und jeder Mensch durchläuft die teuren Sammler-Pfade (Tick ~135 µs pro Mensch). Vorschläge
+  A/B/C in `PLAN.md` (empfohlen: Chance auf Stufe 1 für Nicht-Begabte nach Begabung).
+- **Als Nächstes**: C – höhere Stufen (ohne Herrschaft/Gebäude), D – Herrschaft, E – Gebäude der Stufe 10.
+
+## Grundregeln
+
+
+- Ein Mensch bekommt seinen Charakterzug beim **Erwachen** (erster Durchbruch auf Stufe 1, `Kultivierung.cs`).
+- Jeder Typ wächst mit der Stufe: Wirkungen ab Stufe 1, stärkere Fähigkeiten auf höheren Stufen
+  (z. B. 3, 5), auf Stufe 10 ein **eigenes Gebäude**.
+- **Leben pro Stufe**: +100 % Lebensdauer je Stufe (umgesetzt, `LEBEN_PRO_STUFE`); Qi-Maximum ×1,5 je Stufe.
+- **Unschuldiger**: „Tiere vertrauen ihm“ ab Stufe 3 (Annahme bei der Umsetzung).
+- **Spieler** sollen die Typen später als **Klassen** wählen können: Wirkungen so formulieren, dass sie
+  für Spieler sinnvoll sind (Qi, Durchbruch, Kampf, Gebäude); reine NPC-Familienregeln gelten für
+  Spieler nicht oder in eigener Form.
+
+## Festgelegt
+
+### Der Herrscher – Ordnung, Verantwortung, Gestaltungsmacht
+
+| Stufe | Wirkung |
+|---|---|
+| 1 | Führt seine Familie. **Fordert die Oberhäupter anderer Familien heraus** – echter Kampf (normaler NPC-Kampf, die Familie wehrt sich per Alarm, beide können sterben). Gewinnt er, gehört die Familie zu seiner **Herrschaft**. |
+| 1 / 5 / 10 | Langhäuser in seiner Herrschaft dürfen **dichter** stehen, nach seiner Stufe: Stufe 1 → 5 Felder, Stufe 5 → 3, Stufe 10 → 2 (normal 6). |
+| 3 | **Größere Familien**: Familien seiner Herrschaft teilen sich erst bei 10 statt 7 Mitgliedern. |
+| 10 | Gebäude **Halle**: **Dorfmitte** – Familien ohne Langhaus in der Nähe siedeln bevorzugt um die Halle, neue Familien seiner Herrschaft bauen dort. **Mehr Reichweite** – von der Halle aus fordert und beherrscht er Familien in größerem Umkreis. |
+
+- **Nachfolge**: stirbt er, übernimmt das Mitglied seiner Herrschaft mit der höchsten Stufe (auch ohne
+  Herrscher-Zug); gibt es niemanden, zerfällt die Herrschaft in freie Familien.
+- Braucht eine Ebene über der Familie: **Herrschaft** (Herrscher + Familien), neu und klein, nicht die alten Sippen.
+
+Offen:
+- Reichweite der Herausforderung vor der Halle (z. B. Wahrnehmung bzw. Umkreis um sein Langhaus).
+- Wann gilt ein Kampf als gewonnen: Oberhaupt tot, oder auch Flucht bei wenig HP (Menschen fliehen bisher nicht)?
+- Was bedeutet die Herrschaft sonst für die Familien (verteidigen sie einander, folgen sie ihm)?
+
+### Der Weise – Erkenntnis, Wahrheit, Verständnis
+
+| Stufe | Wirkung |
+|---|---|
+| 1 | **Meditiert 50 % schneller.** **Erkennt Begabung**: spendet gezielt an die Begabtesten (statt an den, der seinem Durchbruch am nächsten ist). **Sicherer Durchbruch**: ein Fehlschlag kostet nur ein Viertel statt der Hälfte seines Qi. |
+| 1 | **Lehren**: Menschen in seiner Nähe, die selbst nicht sammeln können, erwachen leichter (höhere Durchbruchchance). |
+| 5 | **Wissen weitergeben**: wer bei ihm erwacht, bekommt bevorzugt den Weisen- oder einen ruhigen Zug. |
+| 10 | **Begabung wecken**: kann einem gewöhnlichen Menschen selten die Sammelfähigkeit schenken. Gebäude **Bibliothek**: erwachte Menschen im Umkreis bekommen bessere Durchbruchchancen auf höheren Stufen (wo sie sonst nur 10 % haben). |
+
+### Der Magier – Verwandlung, Zusammenhänge, Unmögliches
+
+| Stufe | Wirkung |
+|---|---|
+| 1 | **Durchbruch-Bonus**: +15 Prozentpunkte auf die eigene Durchbruchchance. **Spirit Stones**: doppelter Spirit-Stone-Bonus beim Meditieren. |
+| 5 | **Zauberkampf**: greift aus 2–3 Feldern Entfernung mit Qi an statt im Nahkampf. |
+| 10 | **Steine erschaffen**: verwandelt eigenes Qi in Spirit Stones auf einer Kachel (dort dauerhaft bessere Meditation). Gebäude **Magierturm**: zurückgestellt – kommt, wenn die Ressourcen ausgearbeitet werden. |
+
+### Der Fürsorger – hilft, schützt, kümmert sich selbstlos
+
+| Stufe | Wirkung |
+|---|---|
+| 1 | **Spendet mehr**: doppelt so oft (alle 5 statt 10 Minuten) und schon ab 25 % statt 50 % seines Qi. **Beschützt**: stellt sich bei einem Angriff zwischen Angreifer und Kinder/Verletzte seiner Familie. **Heilen**: heilt verletzte Menschen in seiner Nähe mit eigenem Qi – schwach, wird mit der Stufe stärker. |
+| 10 | Gebäude **Heilhaus**: heilt alle Menschen (und Spieler) im Umkreis langsam. |
+
+### Der Held – Mut, Tatkraft, für andere einstehen
+
+| Stufe | Wirkung |
+|---|---|
+| 1 | **Stärker**: +50 % HP und Schaden. **Hilft allen**: kommt bei Alarm jedem angegriffenen Menschen in der Nähe zu Hilfe, nicht nur seiner Familie. |
+| 3 | **Behütet Gebiet**: patrouilliert um die Langhäuser seiner Familie/Herrschaft. |
+| 5 | **Ermutigt**: Menschen in seiner Nähe kämpfen stärker und fliehen nicht. |
+| 10 | Gebäude **Wachturm**: Menschen im Umkreis wehren sich gemeinsam gegen jeden Angreifer (gemeinsamer Alarm). |
+
+### Der Schöpfer – etwas Eigenes, Bleibendes erschaffen
+
+**Ganz zurückgestellt bis zu den Ressourcen** – sein Kern hängt an Rohstoffen und Gegenständen.
+
+| Stufe | Wirkung |
+|---|---|
+| 1 | kommt mit den Ressourcen |
+| höher | **Felder anlegen** – **Weizen**, keine Kräuterfelder. **Werkzeuge** herstellen (braucht Inventar/Ressourcen). |
+| 10 | Gebäude **Werkstatt**: stellt Gegenstände her. |
+
+### Der Entdecker – Freiheit, neue Erfahrungen, eigene Wege
+
+| Stufe | Wirkung |
+|---|---|
+| 1 | **Weiter sehen**: +2 Felder Wahrnehmung. **Weiter streifen**: Streifzüge auf Nahrungssuche doppelt so weit. **Einzelgänger**: muss nicht bei der Familie bleiben (kein Zusammenhalt), zieht allein umher und kehrt nur zum Kinderkriegen zurück. **Findet Qi-Orte**: merkt sich Kacheln mit Spirit Stones und Kräutern und führt seine Familie dorthin. |
+| 3 | **Kartiert**: alle Menschen seiner Familie/Herrschaft finden Futter und Bauplatz schneller. |
+| 5 | **Neues Land**: teilt sich seine Familie, führt er die neue Familie weit weg in unbesiedeltes Land. |
+| 10 | Gebäude **Wegmarke** als **Knoten**: Wegmarken bilden ein Netz; zwischen **entdeckten** Wegmarken können sich **Spieler und NPCs** (Menschen seiner Familie/Herrschaft) **teleportieren**. |
+
+Offen: was "entdeckt" heißt (z. B. einmal dort gewesen).
+
+### Der Rebell – Regeln hinterfragen, Veränderung, Bestehendes aufbrechen
+
+**Wird später nochmal angepasst.**
+
+| Stufe | Wirkung |
+|---|---|
+| 1 | **Trennt sich von der Familie** (Details folgen). |
+| höher | **Räuberbande**: seine Familie wird zu Räubern, die andere überfallen (auch Spieler). **Aufstand**: kann eine Familie aus einer Herrschaft befreien (kämpft gegen den Herrscher). |
+| 10 | Gebäude **Versteck**: Lager außerhalb jeder Herrschaft; Familien dort sind frei und geschützt. |
+
+Offen: Stufen für Räuberbande und Aufstand; Achtung – Räuber sind 2026-12-07 auf ~20.000 explodiert, Raub braucht eine Bremse.
+
+### Der Liebende – Nähe, Leidenschaft, Schönheit, tiefe Verbindung
+
+| Stufe | Wirkung |
+|---|---|
+| 1 | **Mehr Kinder**: halbe Wartezeit für Kinder (450 statt 900 s). **Begabte Kinder**: seine Kinder sind mit 1:20 statt 1:100 Qi-begabt. |
+| 3 | **Paare ringsum**: Paare in seiner Nähe bekommen öfter Kinder. |
+| 5 | **Schönheit**: Menschen in seiner Nähe meditieren ruhiger (Meditationsbonus). |
+| 10 | Gebäude **Liebeshaus**: mehr Geburten in der ganzen Umgebung. |
+
+### Der Jedermann – dazugehören, bodenständig, auf Augenhöhe
+
+| Stufe | Wirkung |
+|---|---|
+| 1 | **Passt sich an**: wird von jeder Familie/Herrschaft ohne Kampf aufgenommen und fügt sich ein. **Genügsam**: wird später hungrig und hält länger ohne Nahrung durch. **Gibt dem Ärmsten**: spendet an den Menschen mit dem wenigsten Qi. |
+| 3 | **Gemeinschaft**: Menschen in seiner Nähe teilen Nahrung und Qi untereinander, und Menschen sammeln sich um ihn. |
+| 10 | Gebäude **Markt**: Handelsplatz (braucht Ressourcen/Inventar), auch für Spieler – kommt mit den Ressourcen. |
+
+### Der Narr – Humor, Leichtigkeit, Perspektivwechsel
+
+**Höhere Stufen und Gebäude später.**
+
+| Stufe | Wirkung |
+|---|---|
+| 1 | **Spaßmacher**: Menschen in seiner Nähe werden langsamer hungrig (gute Laune). **Unberechenbar**: tut oft zufällige Dinge, wandert ziellos. **Perspektivwechsel**: Menschen in seiner Nähe bekommen +10 Prozentpunkte auf ihre Durchbruchchance. |
+| höher | aufgeschoben |
+| 10 | aufgeschoben |
+
+### Der Unschuldige – Harmonie, Sicherheit, Optimismus
+
+| Stufe | Wirkung |
+|---|---|
+| 1 | **Optimismus**: ein fehlgeschlagener Durchbruch kostet ihn kein Qi. |
+| höher | **Tiere vertrauen ihm**: Hasen fliehen nicht vor ihm. |
+| 10 | Gebäude **Tempel**: Menschen im Umkreis meditieren besser; Spieler können dort sicher rasten. |
+
+Offen: ab welcher Stufe Tiere ihm vertrauen.
+
+## Später auszuarbeiten
+
+- **Ressourcen**: Magierturm, Schöpfer (Weizenfelder, Werkzeuge, Werkstatt), Markt des Jedermann.
+- **Rebell**: wird nochmal angepasst (Stufen, Bremse für Raub).
+- **Narr**: höhere Stufen und Gebäude.
+- **Gebäude allgemein**: alle Stufe-10-Gebäude brauchen ein Gebäudesystem (Tabelle, Platzierung, Wirkung im Umkreis).
+- **Herrschaft**: neue Ebene über der Familie (Herrscher, Übernahme durch Kampf, Nachfolge).
+- **Spieler-Klassen**: Wirkungen für Spieler übersetzen.

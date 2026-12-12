@@ -400,6 +400,34 @@ public static partial class Module
         if (MESSTICK) Log.Info($"NpcTick Messpunkt {name}");
     }
 
+    // Zweig-Messung (scripts/handeln_zweige.py): in den ersten ZWEIG_MESSTICKS Messticks nach einem
+    // Publish schreibt die handeln-Phase nach jedem NPC eine Zeile "NpcZweig <aktion> <art> <sammelt>
+    // <zug>". Der Abstand zur vorigen Zeile ist die Laufzeit dieses NPCs (plus der Logzeile selbst);
+    // das Skript ordnet sie dem Zweig zu, den NpcHandeln gewählt hat. Danach schaltet sie sich ab
+    // (Modulspeicher, ein Publish startet sie neu) - sonst ~120 Logzeilen/s bei 3.600 NPCs.
+    private const int ZWEIG_MESSTICKS = 4;
+    private static int ZWEIG_MESSUNGEN;
+    private static bool ZWEIGTICK;
+
+    // Stichprobe (jeder ZWEIG_STICHPROBE-te NPC im Zweigtick): zusätzlich "NpcSchritt <name>" an festen
+    // Stellen in NpcHandeln - der Abstand zur vorigen Zeile ist die Laufzeit des Abschnitts davor.
+    private const int ZWEIG_STICHPROBE = 8;
+    private static bool SCHRITTE;
+
+    private static void Schritt(string name)
+    {
+        if (SCHRITTE) Log.Info($"NpcSchritt {name}");
+    }
+
+    private static void ZweigMesspunkt(KartenZustand k, int i)
+    {
+        var n = k.Npcs[i];
+        bool sammelt = false;
+        byte zug = 0;
+        if (k.Qi.TryGetValue(n.NpcId, out var q)) { sammelt = KannSammeln(q); zug = q.Charakterzug; }
+        Log.Info($"NpcZweig {AKTION_KURZ[k.Aktionen[i]]} {n.Art} {(sammelt ? 1 : 0)} {zug}");
+    }
+
     // Gestaffelter Takt: ein NPC kommt in jedem takt-ten Tick dran, verschiedene NPCs in verschiedenen.
     private static bool ImTakt(ulong npcId, ulong tick, int takt) => (npcId + tick) % (ulong)takt == 0;
 
@@ -541,6 +569,7 @@ public static partial class Module
         public ulong  Version;
         public byte[] Boeden = Array.Empty<byte>();
         public byte[] Kraeuter = Array.Empty<byte>();
+        public byte[] Steine = Array.Empty<byte>(); // Spirit Stones - ändern sich nur im Editor (Version erhöhen)
     }
     private static readonly Dictionary<uint, TerrainCacheEintrag> TERRAIN_CACHE = new();
 
@@ -561,20 +590,23 @@ public static partial class Module
 
         var boeden = new byte[WELT_BREITE * WELT_HOEHE];
         var kraeuter = new byte[WELT_BREITE * WELT_HOEHE];
+        var steine = new byte[WELT_BREITE * WELT_HOEHE];
         Array.Fill(boeden, BODEN_UNBEKANNT);
         foreach (var t in ctx.Db.WorldTile.MapId.Filter(mapId))
             if (t.X >= 0 && t.X < WELT_BREITE && t.Y >= 0 && t.Y < WELT_HOEHE)
             {
                 boeden[t.X + t.Y * WELT_BREITE] = t.Boden;
                 kraeuter[t.X + t.Y * WELT_BREITE] = t.KraeuterMenge;
+                steine[t.X + t.Y * WELT_BREITE] = t.SpiritStones;
             }
-        e = new TerrainCacheEintrag { Version = version, Boeden = boeden, Kraeuter = kraeuter };
+        e = new TerrainCacheEintrag { Version = version, Boeden = boeden, Kraeuter = kraeuter, Steine = steine };
         TERRAIN_CACHE[mapId] = e;
         return e;
     }
 
     private static byte[] BodenKarte(ReducerContext ctx, uint mapId) => TerrainCache(ctx, mapId).Boeden;
     private static byte[] KraeuterKarte(ReducerContext ctx, uint mapId) => TerrainCache(ctx, mapId).Kraeuter;
+    private static byte[] SteineKarte(ReducerContext ctx, uint mapId) => TerrainCache(ctx, mapId).Steine;
 
     private static ulong TerrainVersionErhoehen(ReducerContext ctx, uint mapId)
     {
@@ -639,7 +671,7 @@ public static partial class Module
             kraeuter = (byte[])kraeuter.Clone();
             foreach (var (idx, menge) in kraeuterAenderungen!) kraeuter[idx] = menge;
         }
-        TERRAIN_CACHE[mapId] = new TerrainCacheEintrag { Version = version, Boeden = boeden, Kraeuter = kraeuter };
+        TERRAIN_CACHE[mapId] = new TerrainCacheEintrag { Version = version, Boeden = boeden, Kraeuter = kraeuter, Steine = e.Steine };
     }
 
     // Jeden Tick: kahlgefressene Erde, deren Erholungszeit um ist, wird wieder Gras (ohne
@@ -781,6 +813,12 @@ public static partial class Module
         public Dictionary<ulong, Kultivierung> Qi = new();
         public HashSet<ulong> QiGeaendert = new();
         public HashSet<ulong> QiNeu = new(); // Bestand ohne Zeile, beim Laden nachgerüstet
+        // Charakterzüge (Charakterzuege.cs): Profil pro erwachtem Menschen (NpcIndex -> Profil, ProfilVon),
+        // Aura-Bits pro NPC und "Tiere vertrauen ihm" - leer, solange es keine gibt.
+        public Dictionary<int, NpcVerhalten> Profile = new();
+        public ushort[]     Aura = Array.Empty<ushort>();
+        public bool[]       Vertraut = Array.Empty<bool>();
+        public byte[]       Steine = Array.Empty<byte>(); // Spirit Stones pro Kachel (SteineKarte, Cache)
     }
 
     // Pro Tick aus den Mitgliedern berechnet: Mittelpunkt (Zusammenhalt) und Alarm (Verteidigung).
@@ -811,6 +849,7 @@ public static partial class Module
             MapId            = mapId,
             Boeden           = BodenKarte(ctx, mapId),
             Kraeuter         = KraeuterKarte(ctx, mapId),
+            Steine           = SteineKarte(ctx, mapId),
             Npcs             = npcs.ToArray(),
             Zustand          = new NpcZustand[n],
             Tot              = new bool[n],
@@ -885,7 +924,7 @@ public static partial class Module
                 k.NpcGeaendert[i] = true;
             }
             if (k.NpcGeaendert[i]) { ctx.Db.Npc.NpcId.Update(k.Npcs[i]); npc++; }
-            if (k.ZustandNeu[i]) { ctx.Db.NpcZustand.Insert(k.Zustand[i]); neu++; }
+            if (k.ZustandNeu[i]) { EinfuegenGeprueft("NpcZustand", k.Zustand[i].NpcId, () => ctx.Db.NpcZustand.Insert(k.Zustand[i])); neu++; }
             else if (k.ZustandGeaendert[i]) { ctx.Db.NpcZustand.NpcId.Update(k.Zustand[i]); zustand++; }
         }
         KultivierungSpeichern(ctx, k);
@@ -917,6 +956,14 @@ public static partial class Module
 
     private static int Cheb(int ax, int ay, int bx, int by) => Math.Max(Math.Abs(ax - bx), Math.Abs(ay - by));
 
+    // Diagnose (12.12.2026): ein Insert mit schon vorhandenem Schlüssel ließ jeden NpcTick scheitern - und mit
+    // ihm die ganze Transaktion. Hier wird der Fall mit Tabelle und Schlüssel geloggt und übersprungen.
+    private static void EinfuegenGeprueft(string tabelle, ulong schluessel, Action einfuegen)
+    {
+        try { einfuegen(); }
+        catch (Exception e) { Log.Warn($"Insert übersprungen: {tabelle} #{schluessel} ({e.GetType().Name}: {e.Message})"); }
+    }
+
     private static bool IstHungrig(in NpcVerhalten p, in NpcZustand z, long jetzt) =>
         p.Ernaehrung != Ernaehrung.Keine && jetzt - z.LetzteMahlzeitUs > p.HungrigNachS * US_PRO_S;
 
@@ -932,7 +979,7 @@ public static partial class Module
     // gruendetGruppe: der NPC wird Gründer einer neuen Gruppe (GruppeId = eigene NpcId),
     // sonst tritt er der Gruppe gruppeId bei (0 = Einzelgänger).
     private static Npc NpcEinfuegen(ReducerContext ctx, uint mapId, byte art, short x, short y,
-        long jetzt, bool verteilt, ulong gruppeId = 0, bool gruendetGruppe = false)
+        long jetzt, bool verteilt, ulong gruppeId = 0, bool gruendetGruppe = false, double qiBegabtChance = QI_BEGABT_CHANCE)
     {
         ushort hp = NPC_HP[art];
         var npc = ctx.Db.Npc.Insert(new Npc
@@ -949,7 +996,8 @@ public static partial class Module
         if (gruendetGruppe) { npc.GruppeId = npc.NpcId; ctx.Db.Npc.NpcId.Update(npc); }
         ctx.Db.NpcZustand.Insert(ZustandInitial(ctx, npc.NpcId, mapId, art, jetzt, verteilt,
             gruendetGruppe ? npc.NpcId : gruppeId));
-        if (art == (byte)NpcArt.Mensch) ctx.Db.Kultivierung.Insert(KultivierungInitial(ctx, npc.NpcId, mapId));
+        if (art == (byte)NpcArt.Mensch)
+            EinfuegenGeprueft("Kultivierung (Geburt)", npc.NpcId, () => ctx.Db.Kultivierung.Insert(KultivierungInitial(ctx, npc.NpcId, mapId, qiBegabtChance)));
         return npc;
     }
 
@@ -960,6 +1008,7 @@ public static partial class Module
         ctx.Db.NpcZustand.NpcId.Delete(npcId);
         ctx.Db.Kultivierung.NpcId.Delete(npcId);
         KultivierungVergessen(npcId);
+        ZugVergessen(npcId);
     }
 
     // Innerhalb eines Ticks: Zeile sofort löschen und im Kartenzustand als tot markieren.
@@ -1007,6 +1056,9 @@ public static partial class Module
         // machen dieselbe Arbeit, seit Nachwachsen/Erholung jeden Tick laufen; zwei Stichproben glätten.
         ulong messRest = tick % (30UL * Math.Max((byte)1, uhr.Faktor));
         MESSTICK = messRest <= 1;
+        // Nur der erste Tick des Messpaars, damit der zweite die Phasen unverfälscht misst.
+        ZWEIGTICK = messRest == 0 && ZWEIG_MESSUNGEN < ZWEIG_MESSTICKS;
+        if (ZWEIGTICK) ZWEIG_MESSUNGEN++;
         if (MESSTICK) Log.Info("NpcTick Start");
 
         // Einzeln pausierte Karten (KartePausieren): kein Tick, ihre fälligen Nachwachs-/Erholungszeilen
@@ -1024,6 +1076,7 @@ public static partial class Module
             if (!map.Pausiert) gesamt += KarteTicken(ctx, map.MapId, jetzt, tick);
         if (MESSTICK) Log.Info($"NpcTick Ende: {gesamt} NPCs");
         MESSTICK = false;
+        ZWEIGTICK = false;
     }
 
     private static int KarteTicken(ReducerContext ctx, uint mapId, long jetzt, ulong tick)
@@ -1034,8 +1087,25 @@ public static partial class Module
             BaueAufloesen(ctx, mapId); // letzte Tiere z. B. im Editor gelöscht: Baue zerfallen trotzdem
             return 0;
         }
-        for (int i = 0; i < k.Npcs.Length; i++)
-            if (!k.Tot[i]) NpcHandeln(ctx, k, i, jetzt);
+        if (ZWEIGTICK)
+        {
+            // Eichung: 100 Zeilen ohne Arbeit dazwischen = Kosten einer Logzeile, zieht das Skript ab.
+            for (int e = 0; e < 100; e++) Log.Info($"NpcZweig eichung {NpcArt.Mensch} {(e < 0 ? 1 : 0)} {(byte)e}");
+            Log.Info($"NpcZweig Start K{mapId}");
+            for (int i = 0; i < k.Npcs.Length; i++)
+                if (!k.Tot[i])
+                {
+                    SCHRITTE = i % ZWEIG_STICHPROBE == 0;
+                    NpcHandeln(ctx, k, i, jetzt);
+                    SCHRITTE = false;
+                    ZweigMesspunkt(k, i);
+                }
+        }
+        else
+        {
+            for (int i = 0; i < k.Npcs.Length; i++)
+                if (!k.Tot[i]) NpcHandeln(ctx, k, i, jetzt);
+        }
         Messpunkt($"handeln K{mapId}");
         VerhaltenZaehlen(k, jetzt);
         Messpunkt($"verhalten_zaehlen K{mapId}");
@@ -1057,17 +1127,23 @@ public static partial class Module
     // sonst mit WanderChance wandern.
     private static void NpcHandeln(ReducerContext ctx, KartenZustand k, int i, long jetzt)
     {
-        var p = NPC_VERHALTEN[k.Npcs[i].Art];
+        var p = ProfilVon(k, i); // Artprofil, für erwachte Menschen nach Charakterzug angepasst
+        if (AuraHat(k, i, AURA_SPASS)) p.HungrigNachS = (int)(p.HungrigNachS * SPASS_HUNGER_FAKTOR); // Narr in der Nähe
         bool hungrig = IstHungrig(p, k.Zustand[i], jetzt);
         k.Aktionen[i] = (byte)Aktion.Nichts;
+        Schritt("profil");
 
         // Alarm: die eigene Gruppe (oder der NPC selbst) wurde angegriffen. Kämpfer (Schaden > 0)
         // stellen den Angreifer, alle anderen fliehen vor ihm - überstimmt die normale Flucht,
         // so verteidigt z. B. ein Wolfsrudel ein Mitglied gegen einen Spieler.
         var feind = AlarmZiel(k, i, jetzt);
+        Schritt("alarm");
+        if (!feind.Gefunden) feind = HeldenAlarm(k, i, jetzt); // Held: hilft jedem angegriffenen Menschen
+        Schritt("heldenalarm");
         if (feind.Gefunden)
         {
             k.Aktionen[i] = (byte)(p.Schaden > 0 ? Aktion.AlarmAngriff : Aktion.AlarmFlucht);
+            if (p.Schaden > 0 && Beschuetzen(ctx, k, i, feind, jetzt)) return; // Fürsorger stellt sich dazwischen
             if (p.Schaden > 0)
             {
                 Laufen(ctx, k, i, feind.X, feind.Y, weg: false, sprint: true, jetzt);
@@ -1080,7 +1156,8 @@ public static partial class Module
             return;
         }
 
-        var bedrohung = NaechstesZiel(k, i, p.BedrohungMaske, p.FliehtVorSpielern, p.Wahrnehmungsradius);
+        var bedrohung = NaechstesZiel(k, i, p.BedrohungMaske, p.FliehtVorSpielern, p.Wahrnehmungsradius, ohneVertraute: true);
+        Schritt("bedrohung");
         if (bedrohung.Gefunden)
         {
             k.Aktionen[i] = (byte)Aktion.Flucht;
@@ -1104,13 +1181,16 @@ public static partial class Module
             }
         }
 
+        Schritt("jagd");
         // Rudeljagd: ein Mitglied jagt gerade -> mitlaufen, auch satt (sonst steht der Rest beim
         // Riss zu weit weg, um mitzufressen - Insel-Versuch: zwei von vier Wölfen nie satt).
         if (Rudeljagd(ctx, k, i, p, jetzt)) { k.Aktionen[i] = (byte)Aktion.Rudeljagd; return; }
+        Schritt("rudeljagd");
 
         if (hungrig && (p.Ernaehrung == Ernaehrung.Pflanzen || p.Ernaehrung == Ernaehrung.Alles))
         {
             if (KraeuterFressen(ctx, k, i, jetzt)) { k.Aktionen[i] = (byte)Aktion.Fressen; return; }
+            Schritt("kraeuterfressen");
             if (FutterSuchen(k, i, out int fx, out int fy))
             {
                 k.Aktionen[i] = (byte)Aktion.FutterSuche;
@@ -1125,23 +1205,28 @@ public static partial class Module
         // Hungrig, aber nichts in Sicht: gezielt auf Streifzug gehen statt nur gelegentlich zu
         // wandern - sonst finden Jäger ihre Beute kaum (Langzeittest: Wölfe verhungerten).
         // In Gruppen streift nur der Gründer, der Rest folgt über den Zusammenhalt.
+        Schritt("futtersuchen");
         if (hungrig && p.WandertBeiLeerlauf && Streifzug(ctx, k, i, jetzt)) { k.Aktionen[i] = (byte)Aktion.Streifzug; return; }
+        Schritt("streifzug");
 
         // Gruppe ohne Bau (frisch abgespalten, neu gebildet, Bau übermalt): alle Mitglieder ziehen zu
         // einem freien Bauplatz, dort wird gegraben. Ersetzt das Abwandern aus dem Gedränge - das staute
         // die Wölfe an der Küste, wo sie sich gegenseitig die Fortpflanzung sperrten (08.12.2026).
         if (BauSuchen(ctx, k, i, p, jetzt)) { k.Aktionen[i] = (byte)Aktion.BauSuchen; return; }
+        Schritt("bausuchen");
 
         // Paarungsbereit (also satt): zum eigenen Bau gehen und dort auf die Fortpflanzungsprüfung warten.
         if (ZumBau(ctx, k, i, p, jetzt)) { k.Aktionen[i] = (byte)Aktion.ZumBau; return; }
+        Schritt("zumbau");
 
         // Sammelfähige Menschen mit genug Qi gehen zu einem Empfänger und spenden (Kultivierung.cs) - vor dem
         // Zusammenhalt, sonst zöge der den Spender unterwegs zurück.
         if (KultivierungSpenden(ctx, k, i, hungrig, jetzt)) return;
+        Schritt("spenden");
 
         // Zusammenhalt: zu weit vom Gruppenmittelpunkt entfernt -> zurück zur Gruppe.
         var gid = k.Zustand[i].GruppeId;
-        if (gid != 0 && k.Gruppen.TryGetValue(gid, out var gruppe) && gruppe.Anzahl > 1)
+        if (gid != 0 && k.Gruppen.TryGetValue(gid, out var gruppe) && gruppe.Anzahl > 1 && !OhneZusammenhalt(k, i))
         {
             var n = k.Npcs[i];
             if (Cheb(n.PosX, n.PosY, gruppe.MitteX, gruppe.MitteY) > GRUPPEN_RADIUS)
@@ -1152,8 +1237,16 @@ public static partial class Module
             }
         }
 
+        Schritt("zusammenhalt");
+        // Charakterzüge im Leerlauf: Fürsorger heilt, Narr ist unberechenbar, Entdecker zieht umher.
+        if (Heilen(ctx, k, i, hungrig, jetzt)) return;
+        Schritt("heilen");
+        if (ZugLeerlauf(ctx, k, i, hungrig, jetzt)) return;
+        Schritt("zugleerlauf");
+
         // Satt und untätig: sammelfähige Menschen meditieren statt zu wandern.
-        if (KultivierungMeditieren(ctx, k, i, hungrig)) return;
+        if (KultivierungMeditieren(ctx, k, i, hungrig, jetzt)) return;
+        Schritt("meditieren");
 
         if (p.WandertBeiLeerlauf && ctx.Rng.NextDouble() < p.WanderChance)
         {
@@ -1169,6 +1262,7 @@ public static partial class Module
     // Gruppenmitglied, dessen Gründer noch führt? Dann folgt es über den Zusammenhalt.
     private static bool FolgtGruender(KartenZustand k, int i)
     {
+        if (OhneZusammenhalt(k, i)) return false; // Entdecker streift selbst
         var z = k.Zustand[i];
         return z.GruppeId != 0 && z.GruppeId != k.Npcs[i].NpcId && k.IndexVonId.TryGetValue(z.GruppeId, out int gruender)
             && !k.Tot[gruender] && k.Zustand[gruender].GruppeId == z.GruppeId;
@@ -1292,7 +1386,7 @@ public static partial class Module
             int idx = bx + y * WELT_BREITE;
             if (k.Kraeuter[idx] != 0) KraeuterAendern(k, idx, 0);
         }
-        ctx.Db.Bau.Insert(new Bau { GruppeId = gid, MapId = k.MapId, Art = art, X = x, Y = y });
+        EinfuegenGeprueft("Bau", gid, () => ctx.Db.Bau.Insert(new Bau { GruppeId = gid, MapId = k.MapId, Art = art, X = x, Y = y }));
         k.Baue[gid] = (x, y, art);
         Verhalten(k.MapId).BaueGegraben[art]++;
     }
@@ -1424,7 +1518,7 @@ public static partial class Module
             for (int versuch = 0; versuch < 8 && (abwaegen || !gefunden); versuch++)
             {
                 double winkel = ctx.Rng.NextDouble() * Math.PI * 2;
-                int d = ctx.Rng.Next(STREIFZUG_MIN, STREIFZUG_MAX + 1);
+                int d = (int)(ctx.Rng.Next(STREIFZUG_MIN, STREIFZUG_MAX + 1) * StreifzugFaktor(k, i)); // Entdecker: weiter
                 int x = n.PosX + (int)(Math.Cos(winkel) * d), y = n.PosY + (int)(Math.Sin(winkel) * d);
                 if (!Begehbar(k.Boeden, x, y)) continue;
                 int wertung = abwaegen ? KraeuterUmZiel(k, x, y) : 0;
@@ -1468,7 +1562,7 @@ public static partial class Module
     // Tschebyschew-Distanz - bei mehreren Treffern gewinnt das nächste.
     // deckung: NPCs im Wald zählen erst ab WALD_SICHT Nähe (Jagd - Wald ist Rückzugsort der Beute).
     private static Ziel NaechstesZiel(KartenZustand k, int self, ushort artMaske, bool inklusiveSpieler, int radius,
-        bool deckung = false)
+        bool deckung = false, bool ohneVertraute = false)
     {
         var ziel = new Ziel { NpcIndex = -1, SpielerIndex = -1 };
         var s = k.Npcs[self];
@@ -1488,6 +1582,7 @@ public static partial class Module
                     if (j == self || k.Tot[j]) continue;
                     var other = k.Npcs[j];
                     if ((artMaske & (1 << other.Art)) == 0) continue;
+                    if (ohneVertraute && k.Vertraut.Length > 0 && k.Vertraut[j]) continue; // Unschuldiger: Tiere fliehen nicht
                     int dist = Cheb(other.PosX, other.PosY, s.PosX, s.PosY);
                     if (dist < besteDistanz)
                     {
@@ -1564,7 +1659,7 @@ public static partial class Module
     private static void Laufen(ReducerContext ctx, KartenZustand k, int i, int zx, int zy, bool weg, bool sprint, long jetzt,
         bool betreten = false)
     {
-        var p = NPC_VERHALTEN[k.Npcs[i].Art];
+        var p = ProfilVon(k, i);
         k.AktZielGesetzt[i] = true;
         k.AktZielX[i] = (short)zx;
         k.AktZielY[i] = (short)zy;
@@ -1843,7 +1938,7 @@ public static partial class Module
     // Schaden am Spieler; bei 0 HP: Respawn am Spawnpunkt der Karte mit vollen HP und halbem Qi.
     private static void NpcGreiftSpielerAn(ReducerContext ctx, KartenZustand k, int angreifer, int spielerIndex, long jetzt)
     {
-        var pa = NPC_VERHALTEN[k.Npcs[angreifer].Art];
+        var pa = ProfilVon(k, angreifer);
         if (pa.Schaden == 0) return;
         // Frische Zeile lesen: der Spieler kann sich seit KarteLaden bewegt haben (UpdatePosition
         // läuft zwischen den Ticks, nicht während) - die Liste kennt aber nur den Tick-Anfang.
@@ -1940,7 +2035,7 @@ public static partial class Module
         }
         foreach (int j in esser)
         {
-            var p = NPC_VERHALTEN[k.Npcs[j].Art];
+            var p = ProfilVon(k, j);
             ref var z = ref k.Zustand[j];
             long voll = (long)p.HungrigNachS * US_PRO_S;
             z.LetzteMahlzeitUs = Math.Min(jetzt, Math.Max(z.LetzteMahlzeitUs, jetzt - voll) + voll / esser.Count);
@@ -1955,7 +2050,7 @@ public static partial class Module
 
     private static void NpcGreiftNpcAn(ReducerContext ctx, KartenZustand k, int angreifer, int opfer, long jetzt)
     {
-        var pa = NPC_VERHALTEN[k.Npcs[angreifer].Art];
+        var pa = ProfilVon(k, angreifer);
         if (pa.Schaden == 0) return;
         int hp = k.Npcs[opfer].Hp - pa.Schaden;
         if (hp <= 0)
@@ -2108,14 +2203,14 @@ public static partial class Module
         for (int i = 0; i < n; i++)
         {
             if (k.Tot[i] || !ImTakt(k.Npcs[i].NpcId, tick, TOD_TAKT)) continue;
-            var p = NPC_VERHALTEN[k.Npcs[i].Art];
+            var p = ProfilVon(k, i);
             var z = k.Zustand[i];
             if (p.VerhungertNachS > 0 && jetzt - z.LetzteMahlzeitUs > p.VerhungertNachS * US_PRO_S)
             {
                 Zaehlen(zaehler.Verhungert, k.Npcs[i].Art);
                 NpcSterben(ctx, k, i);
             }
-            else if (p.LebensdauerS > 0 && jetzt - z.GeburtUs > p.LebensdauerS * US_PRO_S
+            else if (p.LebensdauerS > 0 && jetzt - z.GeburtUs > LebensdauerUs(k, i, p) // Menschen: + pro Kultivierungsstufe
                      && ctx.Rng.NextDouble() < ALTERSTOD_CHANCE)
             {
                 Zaehlen(zaehler.Altersschwach, k.Npcs[i].Art);
@@ -2137,7 +2232,7 @@ public static partial class Module
         {
             if (k.Tot[i] || !ImTakt(k.Npcs[i].NpcId, tick, FORTPFLANZUNG_TAKT)) continue;
             var npc = k.Npcs[i];
-            var p = NPC_VERHALTEN[npc.Art];
+            var p = ProfilVon(k, i); // Liebender: kürzere Wartezeit
             if (p.Wurfgroesse == 0 || npc.Art >= NPC_ARTEN) continue;
             vz.PaarungGeprueft[npc.Art]++;
             if (!Fortpflanzungsbereit(p, k.Zustand[i], jetzt))
@@ -2157,7 +2252,7 @@ public static partial class Module
             {
                 if (j == i || k.Tot[j] || k.Zustand[j].GruppeId != gid) continue;
                 if (ChebZumBau(k.Npcs[j].PosX, k.Npcs[j].PosY, bau.X, bau.Y, bau.Art) > BAU_RADIUS) continue;
-                if (!Fortpflanzungsbereit(p, k.Zustand[j], jetzt)) continue;
+                if (!Fortpflanzungsbereit(ProfilVon(k, j), k.Zustand[j], jetzt)) continue;
                 partner = j;
                 break;
             }
@@ -2168,7 +2263,8 @@ public static partial class Module
             {
                 if (!ZufaelligerSchritt(ctx, k.Boeden, k.Belegt, npc.PosX, npc.PosY, out short kx, out short ky)) break; // kein freies Nachbarfeld: kein (weiteres) Junges
                 Belegen(k.Belegt, kx, ky);
-                NpcEinfuegen(ctx, mapId, npc.Art, kx, ky, jetzt, verteilt: false, gruppeId: gid);
+                NpcEinfuegen(ctx, mapId, npc.Art, kx, ky, jetzt, verteilt: false, gruppeId: gid,
+                    qiBegabtChance: KindQiBegabtChance(k, i, partner)); // Liebende: öfter begabte Kinder
                 if (k.Gruppen.TryGetValue(gid, out var gw)) gw.Anzahl++;
                 k.ArtAnzahl[npc.Art]++;
                 k.Lebend++;
@@ -2199,6 +2295,7 @@ public static partial class Module
             if (n.Art >= NPC_ARTEN) continue;
             var p = NPC_VERHALTEN[n.Art];
             if (p.GruppeMax <= 1) continue;
+            if (IstRebell(k, i)) continue; // tritt keiner fremden Familie bei (andere dürfen ihm beitreten)
             int eigene = GruppenGroesse(k, i);
             if (eigene >= Math.Max((int)p.GruppeMin, 2)) continue;
 

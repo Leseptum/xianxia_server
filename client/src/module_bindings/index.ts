@@ -46,6 +46,7 @@ import KartePausierenReducer from "./karte_pausieren_reducer";
 import KarteSpeichernReducer from "./karte_speichern_reducer";
 import LoginReducer from "./login_reducer";
 import MenschQiSetzenReducer from "./mensch_qi_setzen_reducer";
+import MenschZugSetzenReducer from "./mensch_zug_setzen_reducer";
 import NpcBeobachtenReducer from "./npc_beobachten_reducer";
 import NpcErstellenReducer from "./npc_erstellen_reducer";
 import NpcGruppeErstellenReducer from "./npc_gruppe_erstellen_reducer";
@@ -284,6 +285,7 @@ const reducersSchema = __reducers(
   __reducerSchema("karte_speichern", KarteSpeichernReducer),
   __reducerSchema("login", LoginReducer),
   __reducerSchema("mensch_qi_setzen", MenschQiSetzenReducer),
+  __reducerSchema("mensch_zug_setzen", MenschZugSetzenReducer),
   __reducerSchema("npc_beobachten", NpcBeobachtenReducer),
   __reducerSchema("npc_erstellen", NpcErstellenReducer),
   __reducerSchema("npc_gruppe_erstellen", NpcGruppeErstellenReducer),

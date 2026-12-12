@@ -30,6 +30,7 @@ public static partial class Module
         BauSuchen        = 13, // Gruppe ohne Bau: zieht zu einem freien Bauplatz und gräbt
         Meditieren       = 14, // sammelfähiger Mensch, satt und untätig: sammelt Qi (Kultivierung.cs)
         QiSpenden        = 15, // geht zu einem Menschen ohne Sammelfähigkeit und spendet ihm Qi
+        Heilen           = 16, // Fürsorger heilt einen verletzten Menschen mit Qi (Charakterzuege.cs)
     }
 
     private enum Ausdauer : byte
@@ -209,7 +210,7 @@ public static partial class Module
     // Zeile "Verhalten Karte N" neben "Oeko Karte N" erklärt, WARUM sich ein Bestand ändert
     // (z. B. hungrige Jäger, die nichts tun, oder Jagden ohne Annäherung). Nur Modulspeicher,
     // wie OekoZaehler. Auswertung über die Zeit: scripts/oeko_log.py.
-    private const int AKTIONEN = 16; // Anzahl Werte in Aktion
+    private const int AKTIONEN = 17; // Anzahl Werte in Aktion
 
     private sealed class VerhaltenZaehler
     {
@@ -255,7 +256,7 @@ public static partial class Module
     private static readonly string[] AKTION_KURZ =
     {
         "?", "nichts", "wandert", "verteidigt", "alarmflucht", "flucht", "jagd", "frisst", "futtersuche",
-        "streifzug", "zusammenhalt", "rudeljagd", "zumbau", "bausuche", "meditiert", "spendet",
+        "streifzug", "zusammenhalt", "rudeljagd", "zumbau", "bausuche", "meditiert", "spendet", "heilt",
     };
 
     // Am Ende von KarteTicken (NPC-Teil), einmal pro Tick und Karte.
@@ -271,7 +272,7 @@ public static partial class Module
             byte akt = k.Aktionen[i] < AKTIONEN ? k.Aktionen[i] : (byte)0;
             v.NpcTicks[art]++;
             v.Aktionen[art * AKTIONEN + akt]++;
-            if (IstHungrig(NPC_VERHALTEN[art], k.Zustand[i], jetzt))
+            if (IstHungrig(ProfilVon(k, i), k.Zustand[i], jetzt))
             {
                 v.Hungrig[art]++;
                 if (akt == (byte)Aktion.Nichts || akt == (byte)Aktion.Wandern) v.HungrigLeer[art]++;

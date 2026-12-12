@@ -21,7 +21,72 @@ export const AKTION_NAMEN = [
   "sucht einen Bauplatz",
   "meditiert (sammelt Qi)",
   "spendet Qi",
+  "heilt einen Verletzten",
 ];
+
+/** Eine Wirkung eines Charakterzugs: gilt ab dieser Kultivierungsstufe. */
+export interface ZugWirkungText {
+  stufe: number;
+  text: string;
+}
+
+/**
+ * Umgesetzte Wirkungen je Charakterzug (Index = Byte-Wert, 0 = keiner), von Hand gespiegelt aus
+ * ZUG_WIRKUNG in Charakterzuege.cs. Geplantes steht in CHARAKTERZUEGE.md, nicht hier.
+ */
+export const ZUG_WIRKUNGEN: ZugWirkungText[][] = [
+  [],
+  [
+    { stufe: 1, text: "Fehlschlag beim Durchbruch kostet kein Qi" },
+    { stufe: 3, text: "Hasen fliehen nicht vor ihm" },
+  ], // Unschuldiger
+  [
+    { stufe: 1, text: "genügsam: später hungrig, hält länger ohne Nahrung durch" },
+    { stufe: 1, text: "spendet dem Menschen mit dem wenigsten Qi" },
+  ], // Jedermann
+  [
+    { stufe: 1, text: "+50 % HP und Schaden" },
+    { stufe: 1, text: "hilft jedem angegriffenen Menschen in der Nähe" },
+  ], // Held
+  [
+    { stufe: 1, text: "spendet doppelt so oft, schon ab 25 % Qi" },
+    { stufe: 1, text: "stellt sich zwischen Angreifer und Schwache seiner Familie" },
+    { stufe: 1, text: "geht zu Verletzten in Sichtweite und heilt sie mit Qi (2 HP je Stufe)" },
+  ], // Fürsorger
+  [
+    { stufe: 1, text: "+2 Felder Sicht, doppelt weite Streifzüge" },
+    { stufe: 1, text: "zieht allein umher (kein Zusammenhalt)" },
+    { stufe: 1, text: "merkt sich Spirit-Stone-Orte und meditiert dort" },
+  ], // Entdecker
+  [{ stufe: 1, text: "trennt sich von seiner Familie und führt eine eigene" }], // Rebell
+  [
+    { stufe: 1, text: "halbe Wartezeit für Kinder" },
+    { stufe: 1, text: "Kinder 1:20 statt 1:100 Qi-begabt" },
+  ], // Liebender
+  [], // Schöpfer: wartet auf Ressourcen
+  [
+    { stufe: 1, text: "Menschen in der Nähe werden langsamer hungrig" },
+    { stufe: 1, text: "Menschen in der Nähe: +10 Punkte Durchbruchchance" },
+    { stufe: 1, text: "unberechenbar: oft zufällige Schritte" },
+  ], // Narr
+  [
+    { stufe: 1, text: "meditiert 50 % schneller" },
+    { stufe: 1, text: "spendet den Begabtesten" },
+    { stufe: 1, text: "Fehlschlag kostet nur ein Viertel des Qi" },
+    { stufe: 1, text: "lehrt: Nicht-Sammler in der Nähe erwachen leichter (+10 Punkte)" },
+  ], // Weiser
+  [
+    { stufe: 1, text: "+15 Punkte Durchbruchchance" },
+    { stufe: 1, text: "doppelter Spirit-Stone-Bonus beim Meditieren" },
+  ], // Magier
+  [], // Herrscher: Herrschaft folgt
+];
+
+/** Wirkungen eines Zugs, aufgeteilt in aktive (bis zur Stufe) und noch gesperrte. */
+export function zugWirkungen(charakterzug: number, stufe: number): { aktiv: ZugWirkungText[]; gesperrt: ZugWirkungText[] } {
+  const alle = ZUG_WIRKUNGEN[charakterzug] ?? [];
+  return { aktiv: alle.filter((w) => w.stufe <= stufe), gesperrt: alle.filter((w) => w.stufe > stufe) };
+}
 
 export const AUSDAUER_NAMEN = ["kann nicht sprinten", "erholt", "sprintet", "erschöpft"];
 

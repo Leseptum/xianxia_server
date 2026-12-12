@@ -360,6 +360,7 @@ public static partial class Module
                 var p = player;
                 p.Online = true;
                 if (p.Begabung == 0) p.Begabung = BegabungWuerfeln(ctx);
+                SpielerQiAngleichen(ref p);
                 ctx.Db.Player.PlayerId.Update(p);
             }
 
@@ -433,6 +434,7 @@ public static partial class Module
         var t = tile.Value;
         bool bodenGeaendert = t.Boden != boden;
         bool kraeuterGeaendert = t.KraeuterMenge != kraeuterMenge;
+        bool steineGeaendert = t.SpiritStones != spiritStones;
         t.Boden         = boden;
         t.KraeuterMenge = kraeuterMenge;
         t.SpiritStones  = spiritStones;
@@ -446,6 +448,7 @@ public static partial class Module
         TerrainCachePatchen(ctx, mapId,
             bodenGeaendert ? new List<(int, byte)> { (idx, boden) } : null,
             kraeuterGeaendert ? new List<(int, byte)> { (idx, kraeuterMenge) } : null);
+        if (steineGeaendert) TerrainVersionErhoehen(ctx, mapId); // Spirit-Stone-Cache neu laden (Meditation, Entdecker)
     }
 
     // Editor: Rechteck (x0..x1, y0..y1, inklusive, beliebige Ecken) auf einen Boden mit festen
@@ -510,6 +513,17 @@ public static partial class Module
         return npcs.Count;
     }
 
+    // Qi-Maximum eines Spielers auf den Wert seiner Stufe bringen (Bestand von vor der Balance-Änderung am
+    // 12.12.2026: ×1,5 statt ×1,1 pro Stufe). true = geändert, der Aufrufer schreibt die Zeile.
+    private static bool SpielerQiAngleichen(ref Player p)
+    {
+        ulong soll = QiMaximumFuerStufe(p.Stufe);
+        if (p.QiMaximum == soll) return false;
+        p.QiMaximum = soll;
+        p.Qi = Math.Min(p.Qi, soll);
+        return true;
+    }
+
     [SpacetimeDB.Reducer]
     public static void QiSammeln(ReducerContext ctx)
     {
@@ -517,6 +531,7 @@ public static partial class Module
         if (player == null) return;
         var p = player.Value;
         if (p.Begabung == 0) p.Begabung = BegabungWuerfeln(ctx);
+        SpielerQiAngleichen(ref p);
         // Begabung und Stufe bestimmen die Menge (QiFaktor, gleiche Formel wie bei NPC-Menschen), mindestens 1.
         ulong menge = Math.Max(1UL, (ulong)Math.Round(QI_PRO_SAMMELN * QiFaktor(p.Begabung, p.Stufe)));
         p.Qi  = Math.Min(p.Qi + menge, p.QiMaximum);
@@ -529,6 +544,7 @@ public static partial class Module
         var player = ctx.Db.Player.PlayerId.Find(SenderPlayerId(ctx));
         if (player == null) return;
         var p = player.Value;
+        if (SpielerQiAngleichen(ref p)) ctx.Db.Player.PlayerId.Update(p);
         if (p.Qi < p.QiMaximum) return;
 
         // Gleiche Chancen wie bei NPC-Menschen (Kultivierung.cs); ctx.Rng hält den Reducer deterministisch.
@@ -537,7 +553,7 @@ public static partial class Module
         if (erfolg)
         {
             p.Stufe++;
-            p.QiMaximum = (ulong)(p.QiMaximum * QI_MAXIMUM_FAKTOR);
+            p.QiMaximum = QiMaximumFuerStufe(p.Stufe);
             p.Qi        = 0;
             p.HpMaximum = (ushort)Math.Min(p.HpMaximum + SPIELER_HP_PRO_STUFE, ushort.MaxValue);
             p.Hp        = p.HpMaximum;

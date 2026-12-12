@@ -48,6 +48,7 @@ const PlayerRow = t.row({
   hpMaximum: t.u16().name("hp_maximum"),
   tode: t.u32(),
   online: t.bool(),
+  begabung: t.u8(),
 });
 const tablesSchema = schema({ player: table({ name: "player" }, PlayerRow) });
 const reducersSchema = reducersHelper(
