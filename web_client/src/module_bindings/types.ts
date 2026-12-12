@@ -67,6 +67,13 @@ export const Kultivierung = __t.object("Kultivierung", {
 });
 export type Kultivierung = __Infer<typeof Kultivierung>;
 
+export const Lehen = __t.object("Lehen", {
+  gruppeId: __t.u64(),
+  mapId: __t.u32(),
+  herrscherId: __t.u64(),
+});
+export type Lehen = __Infer<typeof Lehen>;
+
 export const LoginAttempt = __t.object("LoginAttempt", {
   playerId: __t.u64(),
   success: __t.bool(),

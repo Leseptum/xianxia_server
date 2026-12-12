@@ -32,6 +32,7 @@ public static partial class Module
         QiSpenden        = 15, // geht zu einem Menschen ohne Sammelfähigkeit und spendet ihm Qi
         Heilen           = 16, // Fürsorger heilt einen verletzten Menschen mit Qi (Charakterzuege.cs)
         KampfSammeln     = 17, // Gruppe kämpft, Feind außer Reichweite: rückt zur Gruppenmitte auf (KampfSammeln)
+        Herausfordern    = 18, // Herrscher fordert das Oberhaupt einer fremden Familie heraus (Herrschaft.cs)
     }
 
     private enum Ausdauer : byte
@@ -190,6 +191,7 @@ public static partial class Module
         var z = Zaehler(k.MapId);
         VerhaltenLoggen(k);
         KultivierungLoggen(k);
+        HerrschaftLoggen(k);
         RudelzieleAufraeumen(jetzt);
         BauzieleAufraeumen(jetzt);
         UmwegeAufraeumen(jetzt);
@@ -223,7 +225,7 @@ public static partial class Module
     // Zeile "Verhalten Karte N" neben "Oeko Karte N" erklärt, WARUM sich ein Bestand ändert
     // (z. B. hungrige Jäger, die nichts tun, oder Jagden ohne Annäherung). Nur Modulspeicher,
     // wie OekoZaehler. Auswertung über die Zeit: scripts/oeko_log.py.
-    private const int AKTIONEN = 18; // Anzahl Werte in Aktion
+    private const int AKTIONEN = 19; // Anzahl Werte in Aktion
 
     private sealed class VerhaltenZaehler
     {
@@ -270,7 +272,7 @@ public static partial class Module
     {
         "?", "nichts", "wandert", "verteidigt", "alarmflucht", "flucht", "jagd", "frisst", "futtersuche",
         "streifzug", "zusammenhalt", "rudeljagd", "zumbau", "bausuche", "meditiert", "spendet", "heilt",
-        "kampfsammeln",
+        "kampfsammeln", "fordert",
     };
 
     // Am Ende von KarteTicken (NPC-Teil), einmal pro Tick und Karte.

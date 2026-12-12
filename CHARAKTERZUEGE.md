@@ -10,7 +10,9 @@ Entwurf, wird Typ für Typ mit dem Nutzer festgelegt (seit 11.12.2026). Quelle d
 - **Erweckungs-Kette (12.12.2026, Karte 2)**: Fast jeder Mensch erwacht – die Spenden der vielen Erwachten
   bringen jedes Neugeborene schnell auf Stufe 1. Entscheidung des Nutzers: bleibt so (Menschen nicht benachteiligen);
   stattdessen wurde der Tick der Menschen beschleunigt (555 → 301 ms bei ~3.650 Menschen, `PLAN.md`).
-- **Als Nächstes**: C – höhere Stufen (ohne Herrschaft/Gebäude), D – Herrschaft, E – Gebäude der Stufe 10.
+- **12.12.2026 – D Herrschaft umgesetzt** (`spacetimedb/Herrschaft.cs`, ohne die Halle der Stufe 10), dazu „Passt sich an“ des
+  Jedermann (Aufnahme ohne Kampf). Entscheidungen zu den offenen Punkten unten beim Herrscher.
+- **Als Nächstes**: C – höhere Stufen (ohne Gebäude), E – Gebäude der Stufe 10 (Halle u. a.).
 
 ## Grundregeln
 
@@ -39,10 +41,16 @@ Entwurf, wird Typ für Typ mit dem Nutzer festgelegt (seit 11.12.2026). Quelle d
   Herrscher-Zug); gibt es niemanden, zerfällt die Herrschaft in freie Familien.
 - Braucht eine Ebene über der Familie: **Herrschaft** (Herrscher + Familien), neu und klein, nicht die alten Sippen.
 
-Offen:
-- Reichweite der Herausforderung vor der Halle (z. B. Wahrnehmung bzw. Umkreis um sein Langhaus).
-- Wann gilt ein Kampf als gewonnen: Oberhaupt tot, oder auch Flucht bei wenig HP (Menschen fliehen bisher nicht)?
-- Was bedeutet die Herrschaft sonst für die Familien (verteidigen sie einander, folgen sie ihm)?
+Entschieden (Nutzer, 12.12.2026):
+- **Reichweite** wächst mit den annektierten Langhäusern: herausfordern darf er Familien, deren Langhaus höchstens 18 Felder
+  (3 × Langhaus-Abstand) von irgendeinem Langhaus seiner Herrschaft entfernt ist.
+- **Sieg**: das Oberhaupt ist tot (Kampf bis zum Tod; durch ihn oder seine Leute). War es selbst Herrscher, geht dessen
+  **ganze Herrschaft** über.
+- **Für die Familien**: sie **verteidigen einander**, neue Familien **siedeln beim Herrscher** (um sein Langhaus), und
+  jeder Sammler zahlt **Qi-Tribut** (10 % seines Qi alle 5 Spielminuten).
+- Annahmen bei der Umsetzung: Oberhaupt = regierender Herrscher, sonst Mitglied mit Herrscher-Zug, sonst Gründer, sonst
+  höchste Stufe; nur regierende Herrscher fordern heraus (ein beherrschter Herrscher dient); ein Nachfolger ohne
+  Herrscher-Zug hält die Herrschaft, erweitert sie aber nicht.
 
 ### Der Weise – Erkenntnis, Wahrheit, Verständnis
 

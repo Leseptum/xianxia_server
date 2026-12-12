@@ -23,6 +23,7 @@ export const AKTION_NAMEN = [
   "spendet Qi",
   "heilt einen Verletzten",
   "rückt zur kämpfenden Gruppe auf",
+  "fordert ein Familienoberhaupt heraus",
 ];
 
 /** Eine Wirkung eines Charakterzugs: gilt ab dieser Kultivierungsstufe. */
@@ -44,6 +45,7 @@ export const ZUG_WIRKUNGEN: ZugWirkungText[][] = [
   [
     { stufe: 1, text: "genügsam: später hungrig, hält länger ohne Nahrung durch" },
     { stufe: 1, text: "spendet dem Menschen mit dem wenigsten Qi" },
+    { stufe: 1, text: "fügt sich ohne Kampf in eine Herrschaft ein" },
   ], // Jedermann
   [
     { stufe: 1, text: "+50 % HP und Schaden" },
@@ -80,7 +82,12 @@ export const ZUG_WIRKUNGEN: ZugWirkungText[][] = [
     { stufe: 1, text: "+15 Punkte Durchbruchchance" },
     { stufe: 1, text: "doppelter Spirit-Stone-Bonus beim Meditieren" },
   ], // Magier
-  [], // Herrscher: Herrschaft folgt
+  [
+    { stufe: 1, text: "führt seine Familie, fordert Oberhäupter in Reichweite seiner Langhäuser heraus (Kampf bis zum Tod) - gewinnt er, gehört ihm die Familie bzw. die ganze Herrschaft des Besiegten" },
+    { stufe: 1, text: "seine Familien verteidigen einander, siedeln bei ihm und zahlen Qi-Tribut" },
+    { stufe: 1, text: "Langhäuser seiner Herrschaft dichter: 5 Felder (ab Stufe 5: 3, ab Stufe 10: 2)" },
+    { stufe: 3, text: "Familien seiner Herrschaft teilen sich erst bei 10 Mitgliedern" },
+  ], // Herrscher
 ];
 
 /** Wirkungen eines Zugs, aufgeteilt in aktive (bis zur Stufe) und noch gesperrte. */

@@ -582,6 +582,7 @@ public static partial class Module
         LETZTE_VERLAUFSMINUTE.Remove(mapId);
         VERHALTEN_ZAEHLER.Remove(mapId);
         KULTIVIERUNGS_ZAEHLER.Remove(mapId);
+        HERRSCHAFTS_ZAEHLER.Remove(mapId);
     }
 
     private static TerrainCacheEintrag TerrainCache(ReducerContext ctx, uint mapId)
@@ -829,6 +830,12 @@ public static partial class Module
         // Pro Tick vorberechnet (KultivierungLaden), damit nicht jeder Mensch seine Umgebung absucht:
         public List<int>    Empfaenger = new();  // Menschen, die Qi empfangen können (Spendensuche)
         public List<int>    Angegriffen = new(); // Menschen mit aktivem Alarm (HeldenAlarm); NpcGreiftNpcAn ergänzt
+        // Herrschaft (Herrschaft.cs), nur auf Karten mit Menschen geladen:
+        public Dictionary<ulong, ulong> LehenVon = new();     // Familie (GruppeId) -> Herrscher (NpcId)
+        public HashSet<ulong> LehenGeaendert = new();          // zu schreibende Lehen-Zeilen
+        public HashSet<ulong> LehenGeloescht = new();
+        public Dictionary<ulong, int> Oberhaupt = new();       // Familie -> Index ihres Oberhaupts
+        public Dictionary<ulong, ulong> Herausgefordert = new(); // Oberhaupt (NpcId) -> herausfordernder Herrscher
         public long         Jetzt;               // Spielzeit dieses Ticks
         public ulong        Tick;                // Tick-Nummer (Meditationsblöcke)
     }
@@ -943,6 +950,7 @@ public static partial class Module
             else if (k.ZustandGeaendert[i]) { ctx.Db.NpcZustand.NpcId.Update(k.Zustand[i]); zustand++; }
         }
         KultivierungSpeichern(ctx, k);
+        HerrschaftSpeichern(ctx, k);
         return (npc, zustand, neu);
     }
 
@@ -1141,7 +1149,7 @@ public static partial class Module
     // Ein Entscheidungsschritt pro NPC und Tick, in fester Priorität: Alarm (auch Held) -> kämpfende Gruppe:
     // zusammenrücken -> Bedrohung fliehen ->
     // hungrig jagen -> Rudeljagd -> hungrig Kräuter fressen/suchen -> Streifzug -> Bausuche -> zum Bau
-    // (paarungsbereit) -> Qi spenden -> Zusammenhalt -> heilen -> Leerlauf der Charakterzüge -> meditieren ->
+    // (paarungsbereit) -> herausfordern (Herrscher) -> Qi spenden -> Zusammenhalt -> heilen -> Leerlauf der Charakterzüge -> meditieren ->
     // mit WanderChance wandern.
     private static void NpcHandeln(ReducerContext ctx, KartenZustand k, int i, long jetzt)
     {
@@ -1157,6 +1165,7 @@ public static partial class Module
         Schritt("alarm");
         if (!feind.Gefunden) feind = HeldenAlarm(k, i, jetzt); // Held: hilft jedem angegriffenen Menschen
         Schritt("heldenalarm");
+        if (!feind.Gefunden) feind = HerrschaftsAlarm(k, i, jetzt); // Familien einer Herrschaft verteidigen einander
         if (feind.Gefunden)
         {
             k.Aktionen[i] = (byte)(p.Schaden > 0 ? Aktion.AlarmAngriff : Aktion.AlarmFlucht);
@@ -1238,6 +1247,9 @@ public static partial class Module
         // Paarungsbereit (also satt): zum eigenen Bau gehen und dort auf die Fortpflanzungsprüfung warten.
         if (ZumBau(ctx, k, i, p, jetzt)) { k.Aktionen[i] = (byte)Aktion.ZumBau; return; }
         Schritt("zumbau");
+
+        // Regierender Herrscher: Oberhäupter fremder Familien in Reichweite herausfordern (Herrschaft.cs).
+        if (Herausfordern(ctx, k, i, hungrig, jetzt)) return;
 
         // Sammelfähige Menschen mit genug Qi gehen zu einem Empfänger und spenden (Kultivierung.cs) - vor dem
         // Zusammenhalt, sonst zöge der den Spender unterwegs zurück.
@@ -1349,18 +1361,23 @@ public static partial class Module
         ulong gid = k.Zustand[i].GruppeId;
         if (gid == 0 || p.Wurfgroesse == 0 || p.BauAbstand <= 0 || k.Baue.ContainsKey(gid)) return false;
 
+        // Familie einer Herrschaft: dichter bauen, gesucht wird um das Langhaus des Herrschers (Herrschaft.cs).
+        var pb = p;
+        int mx = n.PosX, my = n.PosY;
+        HerrschaftsBauplatz(k, gid, ref pb, ref mx, ref my);
+
         if (!BAUZIELE.TryGetValue(gid, out var ziel) || ziel.BisUs <= jetzt)
         {
             int besteX = -1, besteY = -1, besteDistanz = int.MaxValue;
-            if (BauplatzFrei(k.Boeden, n.PosX, n.PosY, p)) { besteX = n.PosX; besteY = n.PosY; besteDistanz = 0; }
-            int radius = Math.Max(3 * p.BauAbstand, 16);
+            if (BauplatzFrei(k.Boeden, n.PosX, n.PosY, pb)) { besteX = n.PosX; besteY = n.PosY; besteDistanz = Cheb(mx, my, n.PosX, n.PosY); }
+            int radius = Math.Max(3 * pb.BauAbstand, 16);
             for (int v = 0; v < BAUSUCHE_VERSUCHE && besteDistanz > 0; v++)
             {
                 double winkel = ctx.Rng.NextDouble() * Math.PI * 2;
                 int d = ctx.Rng.Next(1, radius + 1);
-                int x = n.PosX + (int)Math.Round(Math.Cos(winkel) * d), y = n.PosY + (int)Math.Round(Math.Sin(winkel) * d);
-                int dist = Cheb(n.PosX, n.PosY, x, y);
-                if (dist >= besteDistanz || !BauplatzFrei(k.Boeden, x, y, p)) continue;
+                int x = mx + (int)Math.Round(Math.Cos(winkel) * d), y = my + (int)Math.Round(Math.Sin(winkel) * d);
+                int dist = Cheb(mx, my, x, y);
+                if (dist >= besteDistanz || !BauplatzFrei(k.Boeden, x, y, pb)) continue;
                 besteX = x; besteY = y; besteDistanz = dist;
             }
             if (besteX < 0)
@@ -1375,7 +1392,7 @@ public static partial class Module
 
         if (ChebZumBau(n.PosX, n.PosY, ziel.X, ziel.Y, n.Art) <= 1)
         {
-            if (BauplatzFrei(k.Boeden, ziel.X, ziel.Y, p)) BauGraben(ctx, k, gid, n.Art, ziel.X, ziel.Y);
+            if (BauplatzFrei(k.Boeden, ziel.X, ziel.Y, pb)) BauGraben(ctx, k, gid, n.Art, ziel.X, ziel.Y);
             BAUZIELE.Remove(gid); // gegraben oder Platz inzwischen vergeben -> im nächsten Tick neu suchen
             k.AktZielGesetzt[i] = true; k.AktZielX[i] = ziel.X; k.AktZielY[i] = ziel.Y;
             return true;
@@ -1495,7 +1512,7 @@ public static partial class Module
     {
         List<ulong>? volle = null;
         foreach (var (gid, g) in k.Gruppen)
-            if (g.Art < NPC_ARTEN && g.Anzahl >= NPC_VERHALTEN[g.Art].TeilenAb) (volle ??= new()).Add(gid);
+            if (g.Art < NPC_ARTEN && g.Anzahl >= TeilenAbFuer(k, gid, g.Art)) (volle ??= new()).Add(gid);
         if (volle == null) return;
 
         var mitglieder = new Dictionary<ulong, List<int>>();
@@ -1514,6 +1531,7 @@ public static partial class Module
             ulong neu = k.Npcs[liste[gehen - 1]].NpcId; // ältestes der Gehenden
             for (int t = 0; t < gehen; t++) GruppeWechseln(k, liste[t], neu);
             v.Teilungen[k.Npcs[liste[0]].Art]++;
+            if (k.LehenVon.TryGetValue(gid, out ulong herr)) LehenSetzen(k, neu, herr); // die neue Familie bleibt in der Herrschaft
         }
     }
 
@@ -2107,6 +2125,7 @@ public static partial class Module
             bool istBeute = (pa.BeuteMaske & (1 << k.Npcs[opfer].Art)) != 0;
             Zaehlen(Zaehler(k.MapId).Gerissen, k.Npcs[opfer].Art);
             NpcSterben(ctx, k, opfer);
+            HerausforderungEntschieden(k, angreifer, opfer); // Oberhaupt eines herausgeforderten Hauses gefallen?
             if (istBeute) // Verteidigungs-Kills machen nicht satt
             {
                 if (k.Npcs[angreifer].Art < NPC_ARTEN) Verhalten(k.MapId).Risse[k.Npcs[angreifer].Art]++;
@@ -2268,6 +2287,7 @@ public static partial class Module
             }
         }
 
+        HerrschaftTribut(ctx, k, tick);
         Messpunkt($"oeko_tod K{mapId}");
         GruppenBilden(k, tick);
         RudelTeilen(k);
@@ -2327,6 +2347,7 @@ public static partial class Module
             k.ZustandGeaendert[partner] = true;
         }
         BaueVerfallen(ctx, k, jetzt);
+        HerrschaftPflegen(k);
         Messpunkt($"oeko_fortpflanzung K{mapId}");
     }
 
@@ -2345,7 +2366,7 @@ public static partial class Module
             if (n.Art >= NPC_ARTEN) continue;
             var p = NPC_VERHALTEN[n.Art];
             if (p.GruppeMax <= 1) continue;
-            if (IstRebell(k, i)) continue; // tritt keiner fremden Familie bei (andere dürfen ihm beitreten)
+            if (IstRebell(k, i) || IstRegent(k, i)) continue; // tritt keiner fremden Familie bei (andere dürfen ihm beitreten)
             int eigene = GruppenGroesse(k, i);
             if (eigene >= Math.Max((int)p.GruppeMin, 2)) continue;
 

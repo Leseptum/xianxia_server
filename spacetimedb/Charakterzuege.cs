@@ -41,6 +41,8 @@ public static partial class Module
     private const ushort FAEHIG_UNBERECHENBAR    = 32;
     private const ushort FAEHIG_TRENNT_SICH      = 64;
     private const ushort FAEHIG_STREIFZUG        = 128; // StreifzugFaktor != 1 (Entdecker)
+    private const ushort FAEHIG_HERRSCHT         = 256; // Herrscher: führt seine Familie, fordert heraus (Herrschaft.cs)
+    private const ushort FAEHIG_PASST_SICH_AN    = 512; // Jedermann: fügt sich ohne Kampf in eine Herrschaft
 
     private enum SpendeZiel : byte
     {
@@ -67,7 +69,7 @@ public static partial class Module
         public int        WahrnehmungPlus;
         public double     KinderQiBegabtChance;  // 0 = Standard (QI_BEGABT_CHANCE)
         public byte HilftAllen, Beschuetzt, Heilt, OhneZusammenhalt, FindetQiOrte, TrenntSich,
-                    Lehren, Spassmacher, Perspektivwechsel, Unberechenbar, TiereVertrauen;
+                    Lehren, Spassmacher, Perspektivwechsel, Unberechenbar, TiereVertrauen, Herrscht, PasstSichAn;
 
         public static ZugWirkung Standard() => new ZugWirkung
         {
@@ -109,7 +111,9 @@ public static partial class Module
         liebender.ReproFaktor = 0.5f; liebender.KinderQiBegabtChance = 0.05;
 
         ref var jedermann = ref w[(int)Charakterzug.Jedermann];
-        jedermann.HungerFaktor = 1.5f; jedermann.SpendeZiel = SpendeZiel.Aermste;
+        jedermann.HungerFaktor = 1.5f; jedermann.SpendeZiel = SpendeZiel.Aermste; jedermann.PasstSichAn = 1;
+
+        w[(int)Charakterzug.Herrscher].Herrscht = 1; // Herrschaft.cs
 
         ref var narr = ref w[(int)Charakterzug.Narr];
         narr.Spassmacher = 1; narr.Perspektivwechsel = 1; narr.Unberechenbar = 1;
@@ -117,7 +121,7 @@ public static partial class Module
         ref var unschuldiger = ref w[(int)Charakterzug.Unschuldiger];
         unschuldiger.FehlschlagVerlust = 0; unschuldiger.TiereVertrauen = 3;
 
-        // Herrscher (Herrschaft) und Schöpfer (Ressourcen) folgen - bis dahin ohne Wirkung.
+        // Schöpfer (Ressourcen) folgt - bis dahin ohne Wirkung.
         return w;
     }
 
@@ -221,6 +225,8 @@ public static partial class Module
             if (Hat(w.Unberechenbar, q)) faehig |= FAEHIG_UNBERECHENBAR;
             if (Hat(w.TrenntSich, q)) faehig |= FAEHIG_TRENNT_SICH;
             if (w.StreifzugFaktor != 1f) faehig |= FAEHIG_STREIFZUG;
+            if (Hat(w.Herrscht, q)) faehig |= FAEHIG_HERRSCHT;
+            if (Hat(w.PasstSichAn, q)) faehig |= FAEHIG_PASST_SICH_AN;
             if (faehig != 0)
             {
                 if (k.Faehig.Length == 0) k.Faehig = new ushort[k.Npcs.Length];
@@ -444,6 +450,7 @@ public static partial class Module
     {
         LETZTE_HEILUNG.Remove(npcId);
         QI_ORTE.Remove(npcId);
+        HerrschaftVergessen(npcId);
     }
 
     // ---------------------------------------------------------------- Editor

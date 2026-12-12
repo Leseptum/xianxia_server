@@ -511,6 +511,7 @@ public static partial class Module
         foreach (var n in ctx.Db.Npc.MapId.Filter(mapId)) npcs.Add(n.NpcId);
         foreach (var id in npcs) NpcEntfernen(ctx, id);
         BaueAufloesen(ctx, mapId); // ohne Tiere zerfallen alle Baue sofort
+        LehenAufloesen(ctx, mapId);
 
         var einblicke = new List<Identity>();
         foreach (var e in ctx.Db.NpcEinblick.Iter()) if (e.MapId == mapId) einblicke.Add(e.Beobachter);

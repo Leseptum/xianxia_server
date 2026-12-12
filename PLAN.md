@@ -21,6 +21,7 @@ Technische Details stehen in `CLAUDE.md`, die Versuchsprotokolle in `../versuche
 | 12.12. | Charakterzüge: Stufe-1-Wirkungen der 12 Archetypen (`CHARAKTERZUEGE.md`), Stufen-Balance (+100 % Leben pro Stufe; Qi-Bedarf bleibt ×1,5) |
 | 11.12. | Kultivierung der Menschen: 1:100 Qi-begabt, Meditieren, gezielte Qi-Spenden, Durchbruch, Erwachen auf Stufe 1 mit Charakterzug (12 Archetypen); Sammelbegabung auch für Spieler |
 | 12.12. | Code-Durchsicht: Relogin-Test repariert, 0-Zeile im Verlauf beim Aussterben, Narren-Aura im Profil, Einblick mit Zug-Profil, Spieler löschen löst alle Sitzungen, NPC-Interpolation nach Zeitraffer; kämpfende Gruppen rücken zusammen; erzwungener Logout im Phaser-Client, wenn die eigene Karte gelöscht oder der Spieler gelöscht wird |
+| 12.12. | Tick der Menschen beschleunigt (555 → 301 ms bei ~3.650 Menschen); **Herrschaft**: Herrscher fordern Familienoberhäupter heraus (Kampf bis zum Tod), Familien verteidigen einander, siedeln beim Herrscher, zahlen Qi-Tribut; Nachfolge (`Herrschaft.cs`) |
 
 ### Was das Spiel heute kann
 

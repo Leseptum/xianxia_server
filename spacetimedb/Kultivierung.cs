@@ -210,6 +210,7 @@ public static partial class Module
                 || (z.GruppeId != 0 && k.Gruppen.TryGetValue(z.GruppeId, out var g) && g.FeindBisUs > k.Jetzt))
                 k.Angegriffen.Add(i);
         }
+        HerrschaftLaden(ctx, k); // Lehen, Oberhäupter, Herausforderungen (Herrschaft.cs)
     }
 
     private static void QiSchreiben(KartenZustand k, in Kultivierung q)

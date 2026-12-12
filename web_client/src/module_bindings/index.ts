@@ -69,6 +69,7 @@ import ZeitrafferSetzenReducer from "./zeitraffer_setzen_reducer";
 import BauRow from "./bau_table";
 import EditorSessionRow from "./editor_session_table";
 import KultivierungRow from "./kultivierung_table";
+import LehenRow from "./lehen_table";
 import LoginAttemptRow from "./login_attempt_table";
 import NpcRow from "./npc_table";
 import NpcEinblickRow from "./npc_einblick_table";
@@ -125,6 +126,20 @@ const tablesSchema = __schema({
       { name: 'kultivierung_npc_id_key', constraint: 'unique', columns: ['npcId'] },
     ],
   }, KultivierungRow),
+  lehen: __table({
+    name: 'lehen',
+    indexes: [
+      { accessor: 'GruppeId', name: 'lehen_gruppe_id_idx_btree', algorithm: 'btree', columns: [
+        'gruppeId',
+      ] },
+      { accessor: 'MapId', name: 'lehen_map_id_idx_btree', algorithm: 'btree', columns: [
+        'mapId',
+      ] },
+    ],
+    constraints: [
+      { name: 'lehen_gruppe_id_key', constraint: 'unique', columns: ['gruppeId'] },
+    ],
+  }, LehenRow),
   loginAttempt: __table({
     name: 'login_attempt',
     indexes: [
@@ -315,6 +330,8 @@ type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "ta
     readonly "EditorSession": Omit<typeof tablesSchema.schemaType.tables["editorSession"], "accessorName"> & { readonly accessorName: "EditorSession" };
     /** @deprecated Use `kultivierung` instead. This alias will be removed in the next major version. */
     readonly "Kultivierung": Omit<typeof tablesSchema.schemaType.tables["kultivierung"], "accessorName"> & { readonly accessorName: "Kultivierung" };
+    /** @deprecated Use `lehen` instead. This alias will be removed in the next major version. */
+    readonly "Lehen": Omit<typeof tablesSchema.schemaType.tables["lehen"], "accessorName"> & { readonly accessorName: "Lehen" };
     /** @deprecated Use `loginAttempt` instead. This alias will be removed in the next major version. */
     readonly "LoginAttempt": Omit<typeof tablesSchema.schemaType.tables["loginAttempt"], "accessorName"> & { readonly accessorName: "LoginAttempt" };
     /** @deprecated Use `npc` instead. This alias will be removed in the next major version. */
@@ -360,6 +377,7 @@ const tableAccessorAliases = {
   "Bau": "bau",
   "EditorSession": "editorSession",
   "Kultivierung": "kultivierung",
+  "Lehen": "lehen",
   "LoginAttempt": "loginAttempt",
   "Npc": "npc",
   "NpcEinblick": "npcEinblick",
@@ -398,6 +416,8 @@ export type DbView = __DbViewBase & {
   readonly "EditorSession": __DbViewBase["editorSession"];
   /** @deprecated Use `kultivierung` instead. This alias will be removed in the next major version. */
   readonly "Kultivierung": __DbViewBase["kultivierung"];
+  /** @deprecated Use `lehen` instead. This alias will be removed in the next major version. */
+  readonly "Lehen": __DbViewBase["lehen"];
   /** @deprecated Use `loginAttempt` instead. This alias will be removed in the next major version. */
   readonly "LoginAttempt": __DbViewBase["loginAttempt"];
   /** @deprecated Use `npc` instead. This alias will be removed in the next major version. */
@@ -432,6 +452,8 @@ export type Tables = __TablesBase & {
   readonly "EditorSession": __TablesBase["editorSession"];
   /** @deprecated Use `kultivierung` instead. This alias will be removed in the next major version. */
   readonly "Kultivierung": __TablesBase["kultivierung"];
+  /** @deprecated Use `lehen` instead. This alias will be removed in the next major version. */
+  readonly "Lehen": __TablesBase["lehen"];
   /** @deprecated Use `loginAttempt` instead. This alias will be removed in the next major version. */
   readonly "LoginAttempt": __TablesBase["loginAttempt"];
   /** @deprecated Use `npc` instead. This alias will be removed in the next major version. */

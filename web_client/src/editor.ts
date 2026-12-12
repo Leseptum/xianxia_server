@@ -284,6 +284,7 @@ function subscribeEntities(mapId: number): Promise<void> {
         tables.oekoVerlauf.where((row) => row.mapId.eq(mapId)),
         tables.bau.where((row) => row.mapId.eq(mapId)),
         tables.kultivierung.where((row) => row.mapId.eq(mapId)),
+        tables.lehen.where((row) => row.mapId.eq(mapId)),
       ]);
   });
 }
@@ -918,6 +919,27 @@ function kultivierungHtml(npc: NpcRow): string {
   return html;
 }
 
+/** "N Herrschaften (größte M Familien)" für die Bestandszeile der aktuellen Karte. */
+function herrschaftenText(): string {
+  const groesse = new Map<bigint, number>();
+  for (const l of connection!.db.lehen.iter()) if (l.mapId === currentMapId) groesse.set(l.herrscherId, (groesse.get(l.herrscherId) ?? 0) + 1);
+  if (groesse.size === 0) return "keine Herrschaft";
+  return `${groesse.size} Herrschaften (größte ${Math.max(...groesse.values())} Familien)`;
+}
+
+/** Herrschaft eines Menschen (Tabelle lehen, Herrschaft.cs): frei, Herrscher oder beherrscht. */
+function herrschaftHtml(npc: NpcRow): string {
+  const lehen = npc.gruppeId !== 0n ? connection!.db.lehen.GruppeId.find(npc.gruppeId) : undefined;
+  if (!lehen) return zeile("Herrschaft", npc.gruppeId === 0n ? "keine (ohne Familie)" : "frei");
+  let familien = 0;
+  for (const l of connection!.db.lehen.iter()) if (l.mapId === currentMapId && l.herrscherId === lehen.herrscherId) familien++;
+  const umfang = `${familien} ${familien === 1 ? "Familie" : "Familien"}`;
+  if (lehen.herrscherId === npc.npcId) return zeile("Herrschaft", `<b>regiert</b> ${umfang}`);
+  const k = connection!.db.kultivierung.NpcId.find(lehen.herrscherId);
+  const titel = k ? `${CHARAKTERZUG_NAMEN[k.charakterzug] || "ohne Zug"}, Stufe ${k.stufe}` : "?";
+  return zeile("Herrschaft", `Herrscher #${lehen.herrscherId} (${escapeHtml(titel)}), ${umfang}`);
+}
+
 /** Klicks auf die Knöpfe in der Auswahl-Info (per Delegation: die Info wird sekündlich neu geschrieben). */
 function bindKultivierungKnoepfe(): void {
   document.getElementById("auswahl-info")!.addEventListener("click", (e) => {
@@ -1451,7 +1473,7 @@ function npcDetailHtml(npc: NpcRow): string {
   let html = `<b>${NPC_ART_NAMES[npc.art]}</b> #${npc.npcId}`;
   html += zeile("HP", `${npc.hp}/${npc.hpMaximum}`) + balken(npc.hp / Math.max(1, npc.hpMaximum), null, "");
   html += zeile("Position", `(${npc.posX}, ${npc.posY})`);
-  if (npc.art === NPC_ART_MENSCH) html += kultivierungHtml(npc);
+  if (npc.art === NPC_ART_MENSCH) html += kultivierungHtml(npc) + herrschaftHtml(npc);
 
   const e = ownEinblick();
   if (!e || e.npcId !== npc.npcId) return html + `<p class="editor-hint">Verhalten wird geladen...</p>`;
@@ -1584,7 +1606,9 @@ function refreshBestand(): void {
     if (k.stufe >= 1) erwacht++;
   }
   document.getElementById("bestand-summe")!.textContent =
-    anzahl[NPC_ART_MENSCH] > 0 ? `${gesamt} NPCs · Kultivierung: ${begabt} Qi-begabt, ${erwacht} erwacht` : `${gesamt} NPCs`;
+    anzahl[NPC_ART_MENSCH] > 0
+      ? `${gesamt} NPCs · Kultivierung: ${begabt} Qi-begabt, ${erwacht} erwacht · ${herrschaftenText()}`
+      : `${gesamt} NPCs`;
 
   const fenster = Number((document.getElementById("verlauf-fenster") as HTMLSelectElement).value) || 10;
   const verlauf = verlaufZeilen();
