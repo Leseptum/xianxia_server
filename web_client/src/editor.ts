@@ -645,6 +645,22 @@ function clampScale(s: number): number {
   return Math.min(Math.max(s, 1), 16);
 }
 
+// Mausrad -> Zoomstufen: eine Raste (Zeilenmodus oder >= 50 px) ist eine Stufe; die vielen kleinen Ereignisse
+// eines Trackpads werden aufsummiert (100 px = eine Stufe), sonst sprang der Zoom bei jedem Wisch mehrere Stufen.
+let radRest = 0;
+
+function zoomStufen(deltaY: number, deltaMode: number): number {
+  if (deltaMode !== 0 || Math.abs(deltaY) >= 50) {
+    radRest = 0;
+    return deltaY < 0 ? 1 : -1;
+  }
+  radRest += deltaY;
+  if (Math.abs(radRest) < 100) return 0;
+  const stufe = radRest < 0 ? 1 : -1;
+  radRest = 0;
+  return stufe;
+}
+
 /** Zoomt so, dass der Kartenpunkt unter `anker` (Bildschirmkoordinaten) stehen bleibt. */
 function setScale(newScale: number, anker?: { clientX: number; clientY: number }): void {
   const neu = clampScale(newScale);
@@ -663,7 +679,7 @@ function setScale(newScale: number, anker?: { clientX: number; clientY: number }
   canvas.height = worldGrid.hoehe * scale;
   canvasWrap.scrollLeft = weltX * scale - ax + canvas.offsetLeft;
   canvasWrap.scrollTop = weltY * scale - ay + canvas.offsetTop;
-  render();
+  scheduleRender(); // höchstens einmal pro Frame zeichnen, auch wenn viele Rad-Ereignisse kommen
 }
 
 function centerOn(x: number, y: number): void {
@@ -1433,11 +1449,15 @@ function bindCanvasEvents(): void {
     updateHover();
   });
 
-  canvas!.addEventListener(
+  // Auf dem ganzen Kartenbereich (auch dem freien Rand um die Karte, updateCanvasRand) - nur auf dem Canvas
+  // scrollte das Rad über dem Rand die Ansicht, statt zu zoomen. Seitliches Scrollen bleibt Scrollen.
+  canvasWrap!.addEventListener(
     "wheel",
     (e) => {
+      if (e.deltaY === 0) return;
       e.preventDefault();
-      setScale(scale + (e.deltaY < 0 ? 1 : -1), e);
+      const stufen = zoomStufen(e.deltaY, e.deltaMode);
+      if (stufen !== 0) setScale(scale + stufen, e);
     },
     { passive: false }
   );
