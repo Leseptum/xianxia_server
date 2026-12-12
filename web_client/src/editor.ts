@@ -378,7 +378,7 @@ function bindMapControls(): void {
 
 // ---- Simulation: Pause und Zeitraffer (SimUhr, global für alle Karten) und Pause einer Karte (WorldMeta) ----
 
-const ZEITRAFFER_MAX = 20; // wie ZEITRAFFER_MAX in Npcs.cs
+const ZEITRAFFER_MAX = 20; // wie ZEITRAFFER_MAX in kern/Welt/SimZeit.cs
 
 function refreshSimulation(): void {
   const uhr = connection?.db.simUhr.Id.find(0);
@@ -943,7 +943,7 @@ function herrschaftenText(): string {
   return `${groesse.size} Herrschaften (größte ${Math.max(...groesse.values())} Familien)`;
 }
 
-/** Herrschaft eines Menschen (Tabelle lehen, Herrschaft.cs): frei, Herrscher oder beherrscht. */
+/** Herrschaft eines Menschen (Tabelle lehen, kern/Simulation/Herrschaft.cs): frei, Herrscher oder beherrscht. */
 function herrschaftHtml(npc: NpcRow): string {
   const lehen = npc.gruppeId !== 0n ? connection!.db.lehen.GruppeId.find(npc.gruppeId) : undefined;
   if (!lehen) return zeile("Herrschaft", npc.gruppeId === 0n ? "keine (ohne Familie)" : "frei");

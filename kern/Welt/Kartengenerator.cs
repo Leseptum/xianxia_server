@@ -1,30 +1,30 @@
-using SpacetimeDB;
-using System;
-using System.Collections.Generic;
+namespace Xianxia.Welt;
+
+// Generator-Parameter einer Karte. Das SpacetimeDB-Modul hat dazu den Reducer-Typ KartenParameter
+// (gleiche Felder) und rechnet beim Aufruf um.
+public struct GeneratorParameter
+{
+    public int    Seed;
+    public double WasserAnteil;
+    public double Skala;
+    public byte   Oktaven;
+    public double Persistenz;
+    public double InselFalloff;
+    public double Feuchtigkeit;
+    public byte   Fluesse;
+}
 
 // Kartengenerator: 1:1-Port von web_client/src/kartengenerator.ts (dort ausführlich kommentiert).
-// Hier nur für Init (Standardkarte) gebraucht - Editor-Karten kommen als fertige Bytes über
+// Im Spiel nur für Init (Standardkarte) gebraucht - Editor-Karten kommen als fertige Bytes über
 // KarteSpeichern. Beide Seiten rechnen in double mit denselben Operationen in derselben
 // Reihenfolge und demselben PRNG (Mulberry32), daher dieselben Bytes: Init loggt die
-// FNV-Prüfsumme, scripts/karten_vorschau.mjs gibt sie für dieselben Parameter aus.
+// FNV-Prüfsumme, scripts/karten_vorschau.mjs gibt sie für dieselben Parameter aus, und
+// Tests/KartengeneratorTests.cs pinnt denselben Wert wie kartengenerator.test.ts.
 // Achtung beim Ändern: int/int-Divisionen (in TS gibt es keine) und Rechenreihenfolge.
-public static partial class Module
+public static class Kartengenerator
 {
-    [SpacetimeDB.Type]
-    public partial struct KartenParameter
-    {
-        public int    Seed;
-        public double WasserAnteil;
-        public double Skala;
-        public byte   Oktaven;
-        public double Persistenz;
-        public double InselFalloff;
-        public double Feuchtigkeit;
-        public byte   Fluesse;
-    }
-
     // = STANDARD_PARAMETER in kartengenerator.ts
-    private static KartenParameter StandardParameter() => new KartenParameter
+    public static GeneratorParameter StandardParameter() => new GeneratorParameter
     {
         Seed = 42, WasserAnteil = 0.3, Skala = 0.012, Oktaven = 6, Persistenz = 0.5,
         InselFalloff = 0.3, Feuchtigkeit = 0.5, Fluesse = 6,
@@ -40,12 +40,12 @@ public static partial class Module
     private const int    KG_FLUSS_ABSTAND   = 28;
     private const int    KG_SEE_MAX         = 260;
     private const int    KG_FURT_ABSTAND    = 12;
-    private const int    BYTES_PRO_KACHEL   = 5; // biom, kraeuter, spirit_stones, holz, erz
+    public const int     BYTES_PRO_KACHEL   = 5; // biom, kraeuter, spirit_stones, holz, erz
 
     private static readonly int[] KG_DX4 = { 1, -1, 0, 0 };
     private static readonly int[] KG_DY4 = { 0, 0, 1, -1 };
 
-    private sealed class Zufall
+    internal sealed class Zufall
     {
         private uint a;
         public Zufall(int seed) { a = unchecked((uint)seed); }
@@ -219,7 +219,7 @@ public static partial class Module
     }
 
     // Liefert BYTES_PRO_KACHEL Bytes pro Kachel (Index x + y*w) und die normierte Höhe.
-    private static (byte[] Kacheln, double[] Hoehen) KarteGenerieren(KartenParameter p, int w, int h)
+    public static (byte[] Kacheln, double[] Hoehen) KarteGenerieren(GeneratorParameter p, int w, int h)
     {
         int n = w * h;
         int seed = p.Seed;
@@ -488,7 +488,7 @@ public static partial class Module
     }
 
     // FNV-1a 32 bit über die Kachel-Bytes - = kachelPruefsumme in kartengenerator.ts.
-    private static uint KachelPruefsumme(byte[] kacheln)
+    public static uint KachelPruefsumme(byte[] kacheln)
     {
         uint h = 0x811C9DC5u;
         unchecked

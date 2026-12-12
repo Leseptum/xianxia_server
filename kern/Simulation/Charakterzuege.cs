@@ -1,10 +1,26 @@
-using SpacetimeDB;
-using System;
-using System.Collections.Generic;
+namespace Xianxia.Simulation;
 
-// Wirkungen der Charakterzüge (seit 12.12.2026). Gleiche partielle Klasse wie Lib.cs/Npcs.cs.
-// Festgelegt mit dem Nutzer Typ für Typ, siehe CHARAKTERZUEGE.md; hier steht Phase B = alle Stufe-1-
-// Wirkungen (außer Herrscher: Herrschaft folgt, Schöpfer: wartet auf Ressourcen).
+// Die 12 Archetypen (notiz.txt). Clients spiegeln die Namen in npc.ts (CHARAKTERZUG_NAMEN).
+public enum Charakterzug : byte
+{
+    Keiner       = 0, // noch nicht erwacht
+    Unschuldiger = 1,
+    Jedermann    = 2,
+    Held         = 3,
+    Fuersorger   = 4,
+    Entdecker    = 5,
+    Rebell       = 6,
+    Liebender    = 7,
+    Schoepfer    = 8,
+    Narr         = 9,
+    Weiser       = 10,
+    Magier       = 11,
+    Herrscher    = 12,
+}
+
+// Wirkungen der Charakterzüge (seit 12.12.2026). Festgelegt mit dem Nutzer Typ für Typ, siehe
+// CHARAKTERZUEGE.md; hier steht Phase B = alle Stufe-1-Wirkungen (Herrscher: Herrschaft.cs,
+// Schöpfer: wartet auf Ressourcen).
 //
 // Daten statt Code: ZUG_WIRKUNG[] hält pro Charakterzug Faktoren und Fähigkeiten (jeweils mit der Stufe,
 // ab der sie gilt). Daraus entstehen im Tick
@@ -13,38 +29,40 @@ using System.Collections.Generic;
 //   - Auren (k.Aura): Bits für Menschen im Umkreis eines Erwachten (Lehren, Spaßmacher, Perspektivwechsel),
 //   - Sonderverhalten (Held hilft allen, Fürsorger beschützt und heilt, Entdecker zieht allein umher und
 //     sucht Qi-Orte, Rebell trennt sich, Narr ist unberechenbar, Hasen vertrauen dem Unschuldigen).
-public static partial class Module
+public static class Charakterzuege
 {
+    public const int CHARAKTERZUEGE = 12;
+
     // ---------------------------------------------------------------- Konstanten
 
-    private const int    AURA_RADIUS         = 4;     // Tschebyschew um den Erwachten
-    private const ushort AURA_LEHREN         = 1;     // Weiser: Nicht-Sammler erwachen leichter
-    private const ushort AURA_SPASS          = 2;     // Narr: langsamer hungrig
-    private const ushort AURA_PERSPEKTIVE    = 4;     // Narr: bessere Durchbruchchance
-    private const double LEHREN_BONUS        = 0.10;  // Prozentpunkte auf die Durchbruchchance
-    private const double PERSPEKTIVE_BONUS   = 0.10;
-    private const double SPASS_HUNGER_FAKTOR = 1.25;  // Hungerschwelle der Erheiterten
-    private const int    HEIL_RADIUS         = 2;
-    private const ushort HEILUNG_HP          = 2;     // pro Stufe und Heilung, kostet gleich viel Qi
-    private const long   HEIL_TAKT_S         = 5;     // höchstens so oft pro Heiler
-    private const double NARR_ZUFALL         = 0.3;   // Anteil der Leerlauf-Ticks mit zufälligem Schritt
-    private const double ENTDECKER_ERKUNDEN  = 0.5;   // Anteil der Leerlauf-Ticks, in denen er umherzieht
-    private const int    QI_ORT_PROBEN       = 3;     // Kacheln pro Tick, die der Entdecker auf Spirit Stones prüft
-    private const int    QI_ORT_WEITE        = 20;    // so weit geht er zu einem gemerkten Qi-Ort
+    public const int    AURA_RADIUS         = 4;     // Tschebyschew um den Erwachten
+    public const ushort AURA_LEHREN         = 1;     // Weiser: Nicht-Sammler erwachen leichter
+    public const ushort AURA_SPASS          = 2;     // Narr: langsamer hungrig
+    public const ushort AURA_PERSPEKTIVE    = 4;     // Narr: bessere Durchbruchchance
+    public const double LEHREN_BONUS        = 0.10;  // Prozentpunkte auf die Durchbruchchance
+    public const double PERSPEKTIVE_BONUS   = 0.10;
+    public const double SPASS_HUNGER_FAKTOR = 1.25;  // Hungerschwelle der Erheiterten
+    public const int    HEIL_RADIUS         = 2;
+    public const ushort HEILUNG_HP          = 2;     // pro Stufe und Heilung, kostet gleich viel Qi
+    public const long   HEIL_TAKT_S         = 5;     // höchstens so oft pro Heiler
+    public const double NARR_ZUFALL         = 0.3;   // Anteil der Leerlauf-Ticks mit zufälligem Schritt
+    public const double ENTDECKER_ERKUNDEN  = 0.5;   // Anteil der Leerlauf-Ticks, in denen er umherzieht
+    public const int    QI_ORT_PROBEN       = 3;     // Kacheln pro Tick, die der Entdecker auf Spirit Stones prüft
+    public const int    QI_ORT_WEITE        = 20;    // so weit geht er zu einem gemerkten Qi-Ort
 
     // Fähigkeits-Bits pro NPC im Tick (KartenZustand.Faehig, aus ZuegeAnwenden): ab der Mindeststufe des Zugs.
-    private const ushort FAEHIG_HILFT_ALLEN      = 1;
-    private const ushort FAEHIG_BESCHUETZT       = 2;
-    private const ushort FAEHIG_HEILT            = 4;
-    private const ushort FAEHIG_OHNE_ZUSAMMENHALT = 8;
-    private const ushort FAEHIG_QI_ORTE          = 16;
-    private const ushort FAEHIG_UNBERECHENBAR    = 32;
-    private const ushort FAEHIG_TRENNT_SICH      = 64;
-    private const ushort FAEHIG_STREIFZUG        = 128; // StreifzugFaktor != 1 (Entdecker)
-    private const ushort FAEHIG_HERRSCHT         = 256; // Herrscher: führt seine Familie, fordert heraus (Herrschaft.cs)
-    private const ushort FAEHIG_PASST_SICH_AN    = 512; // Jedermann: fügt sich ohne Kampf in eine Herrschaft
+    public const ushort FAEHIG_HILFT_ALLEN      = 1;
+    public const ushort FAEHIG_BESCHUETZT       = 2;
+    public const ushort FAEHIG_HEILT            = 4;
+    public const ushort FAEHIG_OHNE_ZUSAMMENHALT = 8;
+    public const ushort FAEHIG_QI_ORTE          = 16;
+    public const ushort FAEHIG_UNBERECHENBAR    = 32;
+    public const ushort FAEHIG_TRENNT_SICH      = 64;
+    public const ushort FAEHIG_STREIFZUG        = 128; // StreifzugFaktor != 1 (Entdecker)
+    public const ushort FAEHIG_HERRSCHT         = 256; // Herrscher: führt seine Familie, fordert heraus (Herrschaft.cs)
+    public const ushort FAEHIG_PASST_SICH_AN    = 512; // Jedermann: fügt sich ohne Kampf in eine Herrschaft
 
-    private enum SpendeZiel : byte
+    public enum SpendeZiel : byte
     {
         NaechsterDurchbruch = 0, // wer seinem Durchbruch am nächsten ist (Standard)
         Begabteste          = 1, // Weiser
@@ -52,7 +70,7 @@ public static partial class Module
     }
 
     // Wirkung eines Charakterzugs. Fähigkeiten: Stufe, ab der sie gilt (0 = hat er nicht).
-    private struct ZugWirkung
+    public struct ZugWirkung
     {
         public float      MeditationFaktor;
         public float      SpiritSteinFaktor;
@@ -80,7 +98,7 @@ public static partial class Module
     }
 
     // Indiziert nach Charakterzug (0 = keiner: Standard). Werte aus CHARAKTERZUEGE.md.
-    private static readonly ZugWirkung[] ZUG_WIRKUNG = ZugWirkungenBauen();
+    public static readonly ZugWirkung[] ZUG_WIRKUNG = ZugWirkungenBauen();
 
     private static ZugWirkung[] ZugWirkungenBauen()
     {
@@ -126,15 +144,15 @@ public static partial class Module
     }
 
     // Referenz statt Kopie: die Struktur ist groß, und die Zweige fragen sie für jeden Menschen mehrfach ab.
-    private static ref readonly ZugWirkung Wirkung(in Kultivierung q) =>
+    public static ref readonly ZugWirkung Wirkung(in KultivierungDaten q) =>
         ref ZUG_WIRKUNG[q.Charakterzug <= CHARAKTERZUEGE ? q.Charakterzug : 0];
 
     // Hat ein Mensch diese Fähigkeit (Mindeststufe aus ZugWirkung) auf seiner Stufe?
-    private static bool Hat(byte mindeststufe, in Kultivierung q) =>
+    public static bool Hat(byte mindeststufe, in KultivierungDaten q) =>
         mindeststufe > 0 && q.Charakterzug != 0 && q.Stufe >= mindeststufe;
 
     // Kultivierungszeile eines erwachten Menschen im Tick (false für Tiere, Nicht-Erwachte, Fehlende).
-    private static bool ZugVon(KartenZustand k, int i, out Kultivierung q)
+    public static bool ZugVon(KartenZustand k, int i, out KultivierungDaten q)
     {
         q = default;
         return k.Npcs[i].Art == (byte)NpcArt.Mensch && k.Qi.TryGetValue(k.Npcs[i].NpcId, out q) && q.Charakterzug != 0;
@@ -142,21 +160,19 @@ public static partial class Module
 
     // Verhaltensprofil eines NPCs in diesem Tick: für erwachte Menschen und Menschen unter einer Aura angepasst
     // (ZuegeAnwenden), sonst das Artprofil. Referenz - wer es ändern will, kopiert es (var p = ProfilVon(...)).
-    private static ref readonly NpcVerhalten ProfilVon(KartenZustand k, int i)
+    public static ref readonly NpcVerhalten ProfilVon(KartenZustand k, int i)
     {
         if (k.HatProfil.Length > 0 && k.HatProfil[i]) return ref k.Profile[i];     // unter einer Aura angepasst
-        if (k.Zug.Length > 0 && k.Zug[i] != 0) return ref MENSCH_ZUG_PROFIL![k.Zug[i]]; // erwacht: Profil seines Zugs
+        if (k.Zug.Length > 0 && k.Zug[i] != 0) return ref MENSCH_ZUG_PROFIL[k.Zug[i]]; // erwacht: Profil seines Zugs
         return ref NPC_VERHALTEN[k.Npcs[i].Art];
     }
 
     // Menschenprofil je Charakterzug - hängt nur vom Zug ab, nicht von der Stufe, also einmal statt pro Mensch und
-    // Tick. Erst beim ersten Gebrauch gebaut: statische Felder verschiedener Dateien einer partiellen Klasse haben
-    // keine feste Initialisierungsreihenfolge (NPC_VERHALTEN, ZUG_WIRKUNG).
-    private static NpcVerhalten[]? MENSCH_ZUG_PROFIL;
+    // Tick. Steht hinter ZUG_WIRKUNG: Feldinitialisierer einer Klasse laufen in Textreihenfolge.
+    public static readonly NpcVerhalten[] MENSCH_ZUG_PROFIL = MenschZugProfile();
 
     private static NpcVerhalten[] MenschZugProfile()
     {
-        if (MENSCH_ZUG_PROFIL != null) return MENSCH_ZUG_PROFIL;
         var profile = new NpcVerhalten[CHARAKTERZUEGE + 1];
         for (int zug = 0; zug <= CHARAKTERZUEGE; zug++)
         {
@@ -169,27 +185,27 @@ public static partial class Module
             p.Schaden            = (ushort)Math.Round(p.Schaden * w.SchadenFaktor);
             profile[zug] = p;
         }
-        return MENSCH_ZUG_PROFIL = profile;
+        return profile;
     }
 
-    private static void ProfilSetzen(KartenZustand k, int i, in NpcVerhalten p)
+    public static void ProfilSetzen(KartenZustand k, int i, in NpcVerhalten p)
     {
         if (k.HatProfil.Length == 0) { k.Profile = new NpcVerhalten[k.Npcs.Length]; k.HatProfil = new bool[k.Npcs.Length]; }
         k.Profile[i] = p;
         k.HatProfil[i] = true;
     }
 
-    private static bool Faehig(KartenZustand k, int i, ushort bit) => k.Faehig.Length > 0 && (k.Faehig[i] & bit) != 0;
+    public static bool Faehig(KartenZustand k, int i, ushort bit) => k.Faehig.Length > 0 && (k.Faehig[i] & bit) != 0;
 
-    private static bool AuraHat(KartenZustand k, int i, ushort bit) => k.Aura.Length > 0 && (k.Aura[i] & bit) != 0;
+    public static bool AuraHat(KartenZustand k, int i, ushort bit) => k.Aura.Length > 0 && (k.Aura[i] & bit) != 0;
 
-    private static ushort HpMaximumFuer(byte art, in Kultivierung q) =>
+    public static ushort HpMaximumFuer(byte art, in KultivierungDaten q) =>
         (ushort)Math.Round(NPC_HP[art] * (q.Charakterzug != 0 ? Wirkung(q).HpFaktor : 1f));
 
     // ---------------------------------------------------------------- Aufbau pro Tick (aus KultivierungLaden)
 
     // Profile, HP des Helden, Rebellen, Vertrauen der Tiere und Auren der erwachten Menschen dieser Karte.
-    private static void ZuegeAnwenden(KartenZustand k)
+    public static void ZuegeAnwenden(KartenZustand k)
     {
         foreach (var q in k.Qi.Values)
         {
@@ -211,7 +227,6 @@ public static partial class Module
             // Profil: festes Profil seines Zugs (MenschZugProfile), ProfilVon liest es über k.Zug.
             if (q.Charakterzug <= CHARAKTERZUEGE)
             {
-                MenschZugProfile();
                 if (k.Zug.Length == 0) k.Zug = new byte[k.Npcs.Length];
                 k.Zug[i] = q.Charakterzug;
             }
@@ -251,9 +266,9 @@ public static partial class Module
             if (k.Aura.Length == 0) k.Aura = new ushort[k.Npcs.Length];
             // Direkte Zellschleifen statt Raster.Umgebung (yield-Iterator, im Interpreter teuer) - läuft für jeden
             // Weisen und Narren in jedem Tick.
-            int cy1 = NpcRaster.Zy(n.PosY + AURA_RADIUS), cx1 = NpcRaster.Zx(n.PosX + AURA_RADIUS);
-            for (int cy = NpcRaster.Zy(n.PosY - AURA_RADIUS); cy <= cy1; cy++)
-            for (int cx = NpcRaster.Zx(n.PosX - AURA_RADIUS); cx <= cx1; cx++)
+            int cy1 = Raster.Zy(n.PosY + AURA_RADIUS), cx1 = Raster.Zx(n.PosX + AURA_RADIUS);
+            for (int cy = Raster.Zy(n.PosY - AURA_RADIUS); cy <= cy1; cy++)
+            for (int cx = Raster.Zx(n.PosX - AURA_RADIUS); cx <= cx1; cx++)
             {
                 var zelle = k.Raster.Zelle(cx, cy);
                 if (zelle == null) continue;
@@ -280,15 +295,15 @@ public static partial class Module
         }
     }
 
-    private static bool IstRebell(KartenZustand k, int i) => Faehig(k, i, FAEHIG_TRENNT_SICH);
+    public static bool IstRebell(KartenZustand k, int i) => Faehig(k, i, FAEHIG_TRENNT_SICH);
 
     // ---------------------------------------------------------------- Verhalten (aus NpcHandeln)
 
     // Held: ohne eigenen Alarm übernimmt er den Feind eines angegriffenen Menschen in ALARM_RADIUS. Geprüft werden
     // nur die Menschen mit aktivem Alarm (k.Angegriffen, meist leer) statt aller Menschen im Umkreis.
-    private static Ziel HeldenAlarm(KartenZustand k, int i, long jetzt)
+    public static Ziel HeldenAlarm(KartenZustand k, int i, long jetzt)
     {
-        var keins = new Ziel { NpcIndex = -1, SpielerIndex = -1 };
+        var keins = Ziel.Keins;
         if (k.Angegriffen.Count == 0 || !Faehig(k, i, FAEHIG_HILFT_ALLEN)) return keins;
         var n = k.Npcs[i];
         foreach (int j in k.Angegriffen)
@@ -303,7 +318,7 @@ public static partial class Module
 
     // Fürsorger im Alarm: stellt sich zwischen den Angreifer und das schwächste Familienmitglied (zuerst Kinder,
     // dann der niedrigste HP-Anteil) und greift an, sobald der Angreifer neben ihm steht. false = normal kämpfen.
-    private static bool Beschuetzen(ReducerContext ctx, KartenZustand k, int i, Ziel feind, long jetzt)
+    public static bool Beschuetzen(KartenZustand k, int i, Ziel feind, long jetzt)
     {
         if (!Faehig(k, i, FAEHIG_BESCHUETZT)) return false;
         ulong gid = k.Zustand[i].GruppeId;
@@ -323,18 +338,17 @@ public static partial class Module
 
         var s = k.Npcs[schuetzling];
         if (Cheb(n.PosX, n.PosY, feind.X, feind.Y) > NPC_ANGRIFF_REICHWEITE)
-            Laufen(ctx, k, i, (s.PosX + feind.X) / 2, (s.PosY + feind.Y) / 2, weg: false, sprint: true, jetzt);
-        ZielAngreifenWennNah(ctx, k, i, feind, jetzt);
+            Laufen(k, i, (s.PosX + feind.X) / 2, (s.PosY + feind.Y) / 2, weg: false, sprint: true);
+        ZielAngreifenWennNah(k, i, feind, jetzt);
         return true;
     }
 
-    // Letzte Heilung pro Heiler (Modulspeicher; nach einem Publish darf er eben einmal früher heilen).
-    private static readonly Dictionary<ulong, long> LETZTE_HEILUNG = new();
+    // Letzte Heilung pro Heiler: SimSpeicher.LetzteHeilung (nach einem Publish darf er eben einmal früher heilen).
 
     // Fürsorger, satt: sucht einen verletzten Menschen in Sichtweite (Familie zuerst, dann der schwerste Fall) -
     // sich selbst eingeschlossen (gewollt, Nutzer 12.12.2026),
     // geht hin und heilt ihn aus HEIL_RADIUS mit eigenem Qi - HEILUNG_HP pro Stufe, höchstens alle HEIL_TAKT_S.
-    private static bool Heilen(ReducerContext ctx, KartenZustand k, int i, bool hungrig, long jetzt)
+    public static bool Heilen(KartenZustand k, int i, bool hungrig, long jetzt)
     {
         if (hungrig || !Faehig(k, i, FAEHIG_HEILT) || !ZugVon(k, i, out var q) || q.Qi == 0) return false;
         var n = k.Npcs[i];
@@ -357,10 +371,10 @@ public static partial class Module
         k.AktZielGesetzt[i] = true; k.AktZielX[i] = t.PosX; k.AktZielY[i] = t.PosY;
         if (Cheb(t.PosX, t.PosY, n.PosX, n.PosY) > HEIL_RADIUS)
         {
-            Laufen(ctx, k, i, t.PosX, t.PosY, weg: false, sprint: false, jetzt);
+            Laufen(k, i, t.PosX, t.PosY, weg: false, sprint: false);
             return true;
         }
-        if (LETZTE_HEILUNG.TryGetValue(n.NpcId, out long zuletzt) && jetzt - zuletzt < HEIL_TAKT_S * US_PRO_S) return true; // wartet beim Verletzten
+        if (k.Sp.LetzteHeilung.TryGetValue(n.NpcId, out long zuletzt) && jetzt - zuletzt < HEIL_TAKT_S * US_PRO_S) return true; // wartet beim Verletzten
 
         int menge = Math.Min(HEILUNG_HP * q.Stufe, Math.Min(t.HpMaximum - t.Hp, (int)Math.Min(q.Qi, (ulong)int.MaxValue)));
         if (menge <= 0) return false;
@@ -368,28 +382,27 @@ public static partial class Module
         k.NpcGeaendert[ziel] = true;
         q.Qi -= (ulong)menge;
         QiSchreiben(k, q);
-        LETZTE_HEILUNG[n.NpcId] = jetzt;
-        KultZaehler(k.MapId).Geheilt += menge;
+        k.Sp.LetzteHeilung[n.NpcId] = jetzt;
+        KultZaehler(k).Geheilt += menge;
         return true;
     }
 
-    private static bool OhneZusammenhalt(KartenZustand k, int i) => Faehig(k, i, FAEHIG_OHNE_ZUSAMMENHALT);
+    public static bool OhneZusammenhalt(KartenZustand k, int i) => Faehig(k, i, FAEHIG_OHNE_ZUSAMMENHALT);
 
-    private static float StreifzugFaktor(KartenZustand k, int i) =>
+    public static float StreifzugFaktor(KartenZustand k, int i) =>
         Faehig(k, i, FAEHIG_STREIFZUG) && ZugVon(k, i, out var q) ? Wirkung(q).StreifzugFaktor : 1f;
 
-    // Gemerkter Qi-Ort pro Entdecker (Modulspeicher): Kachel mit den meisten Spirit Stones, die er gesehen hat.
-    private static readonly Dictionary<ulong, (short X, short Y, byte Steine)> QI_ORTE = new();
+    // Gemerkter Qi-Ort pro Entdecker (SimSpeicher.QiOrte): Kachel mit den meisten Spirit Stones, die er gesehen hat.
 
     // Leerlauf eines Erwachten mit eigenem Verhalten (vor dem Meditieren): Narr zufällig, Entdecker zieht umher
     // und merkt sich Qi-Orte. true = Aktion gesetzt.
-    private static bool ZugLeerlauf(ReducerContext ctx, KartenZustand k, int i, bool hungrig, long jetzt)
+    public static bool ZugLeerlauf(KartenZustand k, int i, bool hungrig)
     {
         if (hungrig || !Faehig(k, i, FAEHIG_UNBERECHENBAR | FAEHIG_QI_ORTE)) return false;
         var n = k.Npcs[i];
 
-        if (Faehig(k, i, FAEHIG_UNBERECHENBAR) && ctx.Rng.NextDouble() < NARR_ZUFALL
-            && ZufaelligerSchritt(ctx, k.Boeden, k.Belegt, n.PosX, n.PosY, out short zx, out short zy))
+        if (Faehig(k, i, FAEHIG_UNBERECHENBAR) && k.Rng.NextDouble() < NARR_ZUFALL
+            && ZufaelligerSchritt(k.Rng, k.Boeden, k.Belegt, n.PosX, n.PosY, out short zx, out short zy))
         {
             k.Aktionen[i] = (byte)Aktion.Wandern;
             Bewegen(k, i, zx, zy);
@@ -397,8 +410,8 @@ public static partial class Module
         }
 
         if (!Faehig(k, i, FAEHIG_QI_ORTE)) return false;
-        QiOrteAbtasten(ctx, k, i);
-        if (ctx.Rng.NextDouble() < ENTDECKER_ERKUNDEN && Streifzug(ctx, k, i, jetzt))
+        QiOrteAbtasten(k, i);
+        if (k.Rng.NextDouble() < ENTDECKER_ERKUNDEN && Streifzug(k, i))
         {
             k.Aktionen[i] = (byte)Aktion.Streifzug;
             return true;
@@ -407,79 +420,42 @@ public static partial class Module
     }
 
     // Entdecker: ein paar Kacheln in Sichtweite auf Spirit Stones prüfen (Steine-Cache), die beste merken.
-    private static void QiOrteAbtasten(ReducerContext ctx, KartenZustand k, int i)
+    public static void QiOrteAbtasten(KartenZustand k, int i)
     {
         var n = k.Npcs[i];
         int r = ProfilVon(k, i).Wahrnehmungsradius;
-        QI_ORTE.TryGetValue(n.NpcId, out var ort);
+        k.Sp.QiOrte.TryGetValue(n.NpcId, out var ort);
         for (int s = 0; s < QI_ORT_PROBEN; s++)
         {
-            int x = n.PosX + ctx.Rng.Next(-r, r + 1), y = n.PosY + ctx.Rng.Next(-r, r + 1);
+            int x = n.PosX + k.Rng.Next(-r, r + 1), y = n.PosY + k.Rng.Next(-r, r + 1);
             if (x < 0 || x >= WELT_BREITE || y < 0 || y >= WELT_HOEHE || !Begehbar(k.Boeden, x, y)) continue;
             byte steine = k.Steine.Length > 0 ? k.Steine[x + y * WELT_BREITE] : (byte)0;
             if (steine > ort.Steine) ort = ((short)x, (short)y, steine);
         }
-        if (ort.Steine > 0) QI_ORTE[n.NpcId] = ort;
+        if (ort.Steine > 0) k.Sp.QiOrte[n.NpcId] = ort;
     }
 
     // Vor dem Meditieren: ein Entdecker mit gemerktem, besserem Qi-Ort in Reichweite geht erst dorthin.
-    private static bool ZumQiOrt(ReducerContext ctx, KartenZustand k, int i, long jetzt)
+    public static bool ZumQiOrt(KartenZustand k, int i)
     {
         if (!Faehig(k, i, FAEHIG_QI_ORTE)) return false;
         var n = k.Npcs[i];
-        if (!QI_ORTE.TryGetValue(n.NpcId, out var ort)) return false;
+        if (!k.Sp.QiOrte.TryGetValue(n.NpcId, out var ort)) return false;
         int dist = Cheb(n.PosX, n.PosY, ort.X, ort.Y);
         if (dist == 0 || dist > QI_ORT_WEITE) return false;
         byte hier = k.Steine.Length > 0 ? k.Steine[n.PosX + n.PosY * WELT_BREITE] : (byte)0;
         if (hier >= ort.Steine) return false;
-        Laufen(ctx, k, i, ort.X, ort.Y, weg: false, sprint: false, jetzt, betreten: true);
+        Laufen(k, i, ort.X, ort.Y, weg: false, sprint: false, betreten: true);
         k.Aktionen[i] = (byte)Aktion.Meditieren;
         return true;
     }
 
     // Chance auf ein Qi-begabtes Kind: Liebende als Elternteil heben sie an.
-    private static double KindQiBegabtChance(KartenZustand k, int elter, int partner)
+    public static double KindQiBegabtChance(KartenZustand k, int elter, int partner)
     {
         double chance = QI_BEGABT_CHANCE;
         foreach (int e in new[] { elter, partner })
             if (e >= 0 && ZugVon(k, e, out var q)) chance = Math.Max(chance, Wirkung(q).KinderQiBegabtChance);
         return chance;
-    }
-
-    private static void ZugVergessen(ulong npcId)
-    {
-        LETZTE_HEILUNG.Remove(npcId);
-        QI_ORTE.Remove(npcId);
-        HerrschaftVergessen(npcId);
-    }
-
-    // ---------------------------------------------------------------- Editor
-
-    // Editor: Charakterzug und Stufe eines Menschen setzen (zum Testen und Beobachten - Erwachen ist selten).
-    // Qi-Maximum folgt der Stufe, Qi wird 0; HP, Rebellen-Trennung und Auren zieht der nächste Tick nach.
-    [SpacetimeDB.Reducer]
-    public static void MenschZugSetzen(ReducerContext ctx, ulong npcId, byte charakterzug, byte stufe)
-    {
-        if (!EditorAuthorized(ctx)) throw new Exception("Nicht als Editor angemeldet.");
-        if (charakterzug > CHARAKTERZUEGE) throw new Exception($"Unbekannter Charakterzug {charakterzug}.");
-        if (stufe > 30) throw new Exception("Stufe höchstens 30.");
-        if (charakterzug == 0 && stufe > 0) throw new Exception("Ab Stufe 1 braucht ein Mensch einen Charakterzug.");
-        if (charakterzug != 0 && stufe == 0) throw new Exception("Einen Charakterzug gibt es erst ab Stufe 1.");
-        var zeile = ctx.Db.Kultivierung.NpcId.Find(npcId);
-        if (zeile == null)
-        {
-            var npc = ctx.Db.Npc.NpcId.Find(npcId);
-            if (npc == null || npc.Value.Art != (byte)NpcArt.Mensch) throw new Exception($"NPC #{npcId} ist kein Mensch.");
-            zeile = KultivierungInitial(ctx, npcId, npc.Value.MapId);
-            ctx.Db.Kultivierung.Insert(zeile.Value);
-        }
-        var q = zeile.Value;
-        q.Charakterzug = charakterzug;
-        q.Stufe = stufe;
-        q.QiMaximum = QiMaximumFuerStufe(stufe);
-        q.Qi = 0;
-        ctx.Db.Kultivierung.NpcId.Update(q);
-        QI_PUFFER.Remove(npcId); // angespartes Meditations-Qi gehört zum alten Stand
-        Log.Info($"Karte {q.MapId}: Editor setzt Mensch #{npcId} auf Stufe {stufe}, {(Charakterzug)charakterzug}.");
     }
 }

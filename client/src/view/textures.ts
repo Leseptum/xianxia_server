@@ -11,7 +11,7 @@ export const TEXTURES = {
   ring: "ring",
 } as const;
 
-export const BODEN_COUNT = 11; // Boden-Enum in Lib.cs: Wasser..Langhaus = 0..10
+export const BODEN_COUNT = 11; // Boden-Enum in kern/Welt/Gelaende.cs: Wasser..Langhaus = 0..10
 
 // 1 px Rand + 2 px Abstand zwischen den Tiles im Tileset, damit lineares Texture-Filtering bei
 // gebrochenem Zoom keine Farbe des Nachbar-Tiles in den Rand blutet.

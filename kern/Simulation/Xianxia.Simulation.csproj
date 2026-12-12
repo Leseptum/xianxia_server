@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- NPC-Simulation (Verhalten, Ökologie, Kultivierung, Charakterzüge, Herrschaft) auf eigenen Datentypen.
+       Hängt nur an Xianxia.Welt; Datenbankzugriffe laufen über ISimWelt, das das SpacetimeDB-Modul
+       (spacetimedb/) bzw. in den Tests eine Attrappe bereitstellt. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Xianxia.Simulation</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Welt/Xianxia.Welt.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Xianxia.Tests" />
+  </ItemGroup>
+
+</Project>

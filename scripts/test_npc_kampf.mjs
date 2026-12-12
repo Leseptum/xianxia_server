@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Black-box test for NPC <-> player combat (spacetimedb/Npcs.cs):
+// Black-box test for NPC <-> player combat (kern/Simulation/Kampf.cs, reducer Angreifen in spacetimedb/Reducer/Spieler.cs):
 //   1-3. a Wolf is placed next to an *online* player; the player attacks it once (Angreifen),
 //        the wolf marks the player as its enemy (alarm) and fights back every NPC tick until
 //        the player dies and respawns. Neither Hase nor Wolf attacks players on its own
@@ -34,7 +34,7 @@ const HTTP_URI = WS_URI.replace(/^ws/, "http");
 const EDITOR_HASH = (process.argv[3] ?? readFileSync(join(__dirname, "..", "editorpasswort"), "utf8")).trim();
 const DB = "xianxia";
 
-// Must match Player's field order in Lib.cs exactly (rows decode positionally).
+// Must match Player's field order in spacetimedb/Tabellen/Spieler.cs exactly (rows decode positionally).
 const PlayerRow = t.row({
   playerId: t.u64().primaryKey().name("player_id"),
   mapId: t.u32().name("map_id"),

@@ -45,7 +45,7 @@ function findPlayerByName(name: string): PlayerRow | undefined {
 }
 
 async function doRegister(name: string, password: string): Promise<PlayerRow> {
-  // Register silently no-ops server-side if the name is already taken (see Lib.cs) - without
+  // Register silently no-ops server-side if the name is already taken (see Register in spacetimedb/Reducer/Spieler.cs) - without
   // this pre-check, the row lookup below would then find the *other* player's existing row
   // (the local cache isn't scoped to our own identity) and mistake it for a successful signup.
   if (findPlayerByName(name)) {

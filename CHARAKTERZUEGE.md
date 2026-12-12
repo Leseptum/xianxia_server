@@ -4,20 +4,20 @@ Entwurf, wird Typ für Typ mit dem Nutzer festgelegt (seit 11.12.2026). Quelle d
 
 ## Stand der Umsetzung
 
-- **12.12.2026 – Phase A + B umgesetzt** (`spacetimedb/Charakterzuege.cs`): Stufen-Balance (+100 % Leben pro Stufe;
+- **12.12.2026 – Phase A + B umgesetzt** (`kern/Simulation/Charakterzuege.cs`): Stufen-Balance (+100 % Leben pro Stufe;
   Qi-Maximum bleibt ×1,5 pro Stufe – ×1,1 ließ die Besten in einer Stunde auf Stufe 30 steigen) und alle Stufe-1-Wirkungen außer Herrscher (Herrschaft) und Schöpfer (Ressourcen),
   dazu „Tiere vertrauen ihm“ des Unschuldigen ab Stufe 3. Im Editor: Zug/Stufe setzen und Wirkungen ansehen.
 - **Erweckungs-Kette (12.12.2026, Karte 2)**: Fast jeder Mensch erwacht – die Spenden der vielen Erwachten
   bringen jedes Neugeborene schnell auf Stufe 1. Entscheidung des Nutzers: bleibt so (Menschen nicht benachteiligen);
   stattdessen wurde der Tick der Menschen beschleunigt (555 → 301 ms bei ~3.650 Menschen, `PLAN.md`).
-- **12.12.2026 – D Herrschaft umgesetzt** (`spacetimedb/Herrschaft.cs`, ohne die Halle der Stufe 10), dazu „Passt sich an“ des
+- **12.12.2026 – D Herrschaft umgesetzt** (`kern/Simulation/Herrschaft.cs`, ohne die Halle der Stufe 10), dazu „Passt sich an“ des
   Jedermann (Aufnahme ohne Kampf). Entscheidungen zu den offenen Punkten unten beim Herrscher.
 - **Als Nächstes**: C – höhere Stufen (ohne Gebäude), E – Gebäude der Stufe 10 (Halle u. a.).
 
 ## Grundregeln
 
 
-- Ein Mensch bekommt seinen Charakterzug beim **Erwachen** (erster Durchbruch auf Stufe 1, `Kultivierung.cs`).
+- Ein Mensch bekommt seinen Charakterzug beim **Erwachen** (erster Durchbruch auf Stufe 1, `kern/Simulation/Kultivierung.cs`).
 - Jeder Typ wächst mit der Stufe: Wirkungen ab Stufe 1, stärkere Fähigkeiten auf höheren Stufen
   (z. B. 3, 5), auf Stufe 10 ein **eigenes Gebäude**.
 - **Leben pro Stufe**: +100 % Lebensdauer je Stufe (umgesetzt, `LEBEN_PRO_STUFE`); Qi-Maximum ×1,5 je Stufe.

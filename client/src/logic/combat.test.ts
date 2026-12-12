@@ -4,7 +4,7 @@ import { nearestInRange } from "./combat";
 describe("nearestInRange", () => {
   const npc = (id: number, posX: number, posY: number) => ({ id, posX, posY });
 
-  it("finds NPCs on all 8 neighboring tiles (Chebyshev distance 1, like Lib.cs)", () => {
+  it("finds NPCs on all 8 neighboring tiles (Chebyshev distance 1, like the server)", () => {
     for (const [dx, dy] of [
       [-1, -1],
       [0, -1],

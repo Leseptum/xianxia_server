@@ -7,7 +7,7 @@ import { CONFIG } from "./config";
 // automatically - the natural way to test two players at once with this
 // client is to just open a second tab, rather than needing a second browser
 // profile/incognito window. Reloading a tab keeps the same identity; closing
-// it drops it (server-side: one Player row per identity, see Lib.cs).
+// it drops it (server-side: one Player row per identity, see spacetimedb/Reducer/Spieler.cs).
 const IDENTITY_STORAGE_KEY = "xianxia_stdb_identity";
 
 interface CachedIdentity {

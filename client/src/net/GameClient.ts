@@ -51,7 +51,7 @@ export class GameClient {
   }
 
   async register(name: string, password: string): Promise<PlayerRow> {
-    // Register no-op't serverseitig still, wenn der Name vergeben ist (Lib.cs) - ohne diesen
+    // Register no-op't serverseitig still, wenn der Name vergeben ist (Register in spacetimedb/Reducer/Spieler.cs) - ohne diesen
     // Vorab-Check würde die Zeilensuche unten die Zeile des ANDEREN Spielers finden und für
     // eine erfolgreiche Registrierung halten (der Cache ist nicht auf die eigene Identity begrenzt).
     if (this.findPlayerByName(name)) {

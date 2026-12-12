@@ -1,9 +1,7 @@
-using SpacetimeDB;
-using System;
-using System.Collections.Generic;
+namespace Xianxia.Simulation;
 
-// Herrschaft (seit 12.12.2026): eine Ebene über der Familie. Gleiche partielle Klasse wie Lib.cs/Npcs.cs.
-// Festgelegt mit dem Nutzer, siehe CHARAKTERZUEGE.md ("Der Herrscher"):
+// Herrschaft (seit 12.12.2026): eine Ebene über der Familie. Festgelegt mit dem Nutzer, siehe
+// CHARAKTERZUEGE.md ("Der Herrscher"):
 //   - Ein regierender Herrscher (Charakterzug Herrscher ab Stufe 1, Oberhaupt seiner Familie, nicht selbst
 //     beherrscht) fordert die Oberhäupter anderer Familien heraus - echter Kampf, die Familie wehrt sich über
 //     ihren Alarm. Fällt das Oberhaupt durch ihn oder seine Leute, gehört die Familie zu seiner Herrschaft; war
@@ -16,65 +14,26 @@ using System.Collections.Generic;
 //     sie sich erst bei 10 Mitgliedern, und jeder Sammler zahlt Qi-Tribut an den Herrscher.
 //   - Nachfolge: stirbt der Herrscher, übernimmt das Mitglied der Herrschaft mit der höchsten Stufe (auch ohne
 //     Herrscher-Zug, fordert dann aber nicht heraus); gibt es niemanden, zerfällt die Herrschaft.
-// Die Halle (Stufe 10) kommt mit dem Gebäudesystem.
-public static partial class Module
+// Die Lehen (Familie -> Herrscher) lädt und speichert das Modul (Tabelle Lehen); hier nur k.LehenVon und die
+// Änderungslisten k.LehenGeaendert/k.LehenGeloescht. Die Halle (Stufe 10) kommt mit dem Gebäudesystem.
+public static class Herrschaft
 {
     // ---------------------------------------------------------------- Konstanten
 
-    private const int    HERRSCHAFT_REICHWEITE   = 18;  // Felder um jedes Langhaus der Herrschaft (3 × Langhaus-Abstand)
-    private const long   HERAUSFORDERUNG_S       = 120; // so lange verfolgt er ein Oberhaupt, dann neu suchen
-    private const long   HERAUSFORDERUNG_SUCHE_S = 30;  // höchstens so oft sucht ein Herrscher ein neues Ziel
-    private const int    TRIBUT_TAKT             = 300; // Ticks (Spielsekunden) zwischen zwei Tributen eines Menschen
-    private const double TRIBUT_ANTEIL           = 0.1; // Anteil seines Qi
-    private const byte   HERRSCHAFT_TEILEN_AB    = 10;  // Familiengröße bis zur Teilung ...
-    private const byte   GROSSE_FAMILIEN_STUFE   = 3;   // ... ab dieser Herrscher-Stufe
+    public const int    HERRSCHAFT_REICHWEITE   = 18;  // Felder um jedes Langhaus der Herrschaft (3 × Langhaus-Abstand)
+    public const long   HERAUSFORDERUNG_S       = 120; // so lange verfolgt er ein Oberhaupt, dann neu suchen
+    public const long   HERAUSFORDERUNG_SUCHE_S = 30;  // höchstens so oft sucht ein Herrscher ein neues Ziel
+    public const int    TRIBUT_TAKT             = 300; // Ticks (Spielsekunden) zwischen zwei Tributen eines Menschen
+    public const double TRIBUT_ANTEIL           = 0.1; // Anteil seines Qi
+    public const byte   HERRSCHAFT_TEILEN_AB    = 10;  // Familiengröße bis zur Teilung ...
+    public const byte   GROSSE_FAMILIEN_STUFE   = 3;   // ... ab dieser Herrscher-Stufe
 
-    // ---------------------------------------------------------------- Tabelle
+    // ---------------------------------------------------------------- Aufbau pro Tick
 
-    // Eine Zeile pro Familie (GruppeId), die zu einer Herrschaft gehört - auch die Familie des Herrschers selbst.
-    // Herrschaft = alle Zeilen mit derselben HerrscherId. Public, damit der Editor Herrschaften zeigen kann.
-    [SpacetimeDB.Table(Accessor = "Lehen", Public = true)]
-    public partial struct Lehen
+    // Ende von Kultivierung.Aufbereiten (nur Karten mit Menschen, k.LehenVon hat das Modul geladen): Oberhaupt
+    // jeder Familie, neue Herrschaften freier Familien mit einem Herrscher an der Spitze, laufende Herausforderungen.
+    public static void HerrschaftAufbauen(KartenZustand k)
     {
-        [PrimaryKey] public ulong GruppeId;
-        [SpacetimeDB.Index.BTree] public uint MapId;
-        public ulong HerrscherId; // NpcId des regierenden Herrschers
-    }
-
-    // ---------------------------------------------------------------- Modulspeicher
-
-    // Laufende Herausforderung pro Herrscher (Oberhaupt, dessen Familie, gültig bis) und frühestens nächste Suche.
-    // Nur Verhalten - nach einem Publish sucht er eben neu.
-    private static readonly Dictionary<ulong, (ulong Kopf, ulong Familie, long BisUs)> HERAUSFORDERUNGEN = new();
-    private static readonly Dictionary<ulong, long> HERAUSFORDERUNG_PAUSE = new();
-
-    private sealed class HerrschaftsZaehler
-    {
-        public int Herausforderungen, Siege, Kampflos, Nachfolgen, Zerfallen;
-        public ulong Tribut;
-    }
-    private static readonly Dictionary<uint, HerrschaftsZaehler> HERRSCHAFTS_ZAEHLER = new();
-
-    private static HerrschaftsZaehler HerrZaehler(uint mapId)
-    {
-        if (!HERRSCHAFTS_ZAEHLER.TryGetValue(mapId, out var z)) HERRSCHAFTS_ZAEHLER[mapId] = z = new HerrschaftsZaehler();
-        return z;
-    }
-
-    private static void HerrschaftVergessen(ulong npcId)
-    {
-        HERAUSFORDERUNGEN.Remove(npcId);
-        HERAUSFORDERUNG_PAUSE.Remove(npcId);
-    }
-
-    // ---------------------------------------------------------------- Laden / Speichern (NpcTick)
-
-    // Ende von KultivierungLaden (nur Karten mit Menschen): Lehen der Karte, Oberhaupt jeder Familie, neue
-    // Herrschaften freier Familien mit einem Herrscher an der Spitze, laufende Herausforderungen.
-    private static void HerrschaftLaden(ReducerContext ctx, KartenZustand k)
-    {
-        foreach (var l in ctx.Db.Lehen.MapId.Filter(k.MapId)) k.LehenVon[l.GruppeId] = l.HerrscherId;
-
         // Oberhaupt: der regierende Herrscher, sonst ein Mensch mit Herrscher-Zug ("führt seine Familie"), sonst der
         // Gründer, sonst die höchste Stufe; bei Gleichstand der Älteste.
         var rang = new Dictionary<ulong, (int Klasse, int Stufe, long Geburt)>();
@@ -99,61 +58,40 @@ public static partial class Module
         foreach (var (gid, kopf) in k.Oberhaupt)
             if (!k.LehenVon.ContainsKey(gid) && Faehig(k, kopf, FAEHIG_HERRSCHT)) LehenSetzen(k, gid, k.Npcs[kopf].NpcId);
 
-        foreach (var (herr, h) in HERAUSFORDERUNGEN)
+        foreach (var (herr, h) in k.Sp.Herausforderungen)
             if (k.IndexVonId.ContainsKey(herr)) k.Herausgefordert[h.Kopf] = herr;
     }
 
-    private static void LehenSetzen(KartenZustand k, ulong gid, ulong herr)
+    public static void LehenSetzen(KartenZustand k, ulong gid, ulong herr)
     {
         k.LehenVon[gid] = herr;
         k.LehenGeaendert.Add(gid);
         k.LehenGeloescht.Remove(gid);
     }
 
-    private static void LehenEntfernen(KartenZustand k, ulong gid)
+    public static void LehenEntfernen(KartenZustand k, ulong gid)
     {
         k.LehenVon.Remove(gid);
         k.LehenGeaendert.Remove(gid);
         k.LehenGeloescht.Add(gid);
     }
 
-    // Aus ZustandSpeichern.
-    private static void HerrschaftSpeichern(ReducerContext ctx, KartenZustand k)
-    {
-        foreach (var gid in k.LehenGeloescht) ctx.Db.Lehen.GruppeId.Delete(gid);
-        foreach (var gid in k.LehenGeaendert)
-        {
-            if (!k.LehenVon.TryGetValue(gid, out ulong herr)) continue;
-            var zeile = new Lehen { GruppeId = gid, MapId = k.MapId, HerrscherId = herr };
-            if (ctx.Db.Lehen.GruppeId.Find(gid) != null) ctx.Db.Lehen.GruppeId.Update(zeile);
-            else EinfuegenGeprueft("Lehen", gid, () => ctx.Db.Lehen.Insert(zeile));
-        }
-    }
-
-    // Außerhalb des Ticks (KarteLeerenIntern): alle Lehen der Karte entfernen.
-    private static void LehenAufloesen(ReducerContext ctx, uint mapId)
-    {
-        var lehen = new List<ulong>();
-        foreach (var l in ctx.Db.Lehen.MapId.Filter(mapId)) lehen.Add(l.GruppeId);
-        foreach (var gid in lehen) ctx.Db.Lehen.GruppeId.Delete(gid);
-    }
-
     // ---------------------------------------------------------------- Abfragen
 
     // Herrscher (NpcId) der Herrschaft, zu der die Familie von NPC i gehört; 0 = frei.
-    private static ulong HerrscherVon(KartenZustand k, int i)
+    public static ulong HerrscherVon(KartenZustand k, int i)
     {
         ulong gid = k.Zustand[i].GruppeId;
         return gid != 0 && k.LehenVon.Count > 0 && k.LehenVon.TryGetValue(gid, out ulong herr) ? herr : 0;
     }
 
-    private static bool IstRegent(KartenZustand k, int i) => HerrscherVon(k, i) == k.Npcs[i].NpcId;
+    public static bool IstRegent(KartenZustand k, int i) => HerrscherVon(k, i) == k.Npcs[i].NpcId;
 
-    private static byte HerrscherStufe(KartenZustand k, ulong herr) =>
-        Lebt(k, herr) && k.Qi.TryGetValue(herr, out var q) ? q.Stufe : (byte)0;
+    public static byte HerrscherStufe(KartenZustand k, ulong herr) =>
+        k.Lebt(herr) && k.Qi.TryGetValue(herr, out var q) ? q.Stufe : (byte)0;
 
     // Teilungsgrenze einer Familie: größer in Herrschaften ab Herrscher-Stufe GROSSE_FAMILIEN_STUFE.
-    private static int TeilenAbFuer(KartenZustand k, ulong gid, byte art)
+    public static int TeilenAbFuer(KartenZustand k, ulong gid, byte art)
     {
         int normal = NPC_VERHALTEN[art].TeilenAb;
         if (art != (byte)NpcArt.Mensch || k.LehenVon.Count == 0 || !k.LehenVon.TryGetValue(gid, out ulong herr)) return normal;
@@ -162,7 +100,7 @@ public static partial class Module
 
     // Bauplatzsuche einer Familie in einer Herrschaft: dichter bauen (nach der Stufe des Herrschers) und um das
     // Langhaus des Herrschers herum suchen statt um die eigene Position (zx/zy = Mittelpunkt der Suche).
-    private static void HerrschaftsBauplatz(KartenZustand k, ulong gid, ref NpcVerhalten p, ref int zx, ref int zy)
+    public static void HerrschaftsBauplatz(KartenZustand k, ulong gid, ref NpcVerhalten p, ref int zx, ref int zy)
     {
         if (k.LehenVon.Count == 0 || !k.LehenVon.TryGetValue(gid, out ulong herr)) return;
         byte stufe = HerrscherStufe(k, herr);
@@ -177,9 +115,9 @@ public static partial class Module
 
     // Verteidigen einander: ohne eigenen Alarm übernimmt ein Mitglied der Herrschaft den Feind eines angegriffenen
     // Mitglieds in ALARM_RADIUS (wie HeldenAlarm, nur innerhalb der Herrschaft, nie gegen die eigenen Leute).
-    private static Ziel HerrschaftsAlarm(KartenZustand k, int i, long jetzt)
+    public static Ziel HerrschaftsAlarm(KartenZustand k, int i, long jetzt)
     {
-        var keins = new Ziel { NpcIndex = -1, SpielerIndex = -1 };
+        var keins = Ziel.Keins;
         if (k.Angegriffen.Count == 0 || k.LehenVon.Count == 0) return keins;
         ulong herr = HerrscherVon(k, i);
         if (herr == 0) return keins;
@@ -197,7 +135,7 @@ public static partial class Module
     }
 
     // Regierender Herrscher, satt: ein Oberhaupt in Reichweite herausfordern, hinlaufen und angreifen. true = Aktion.
-    private static bool Herausfordern(ReducerContext ctx, KartenZustand k, int i, bool hungrig, long jetzt)
+    public static bool Herausfordern(KartenZustand k, int i, bool hungrig, long jetzt)
     {
         if (hungrig || !Faehig(k, i, FAEHIG_HERRSCHT) || !IstRegent(k, i)) return false;
         var n = k.Npcs[i];
@@ -205,7 +143,7 @@ public static partial class Module
 
         int kopf = -1;
         ulong familie = 0;
-        if (HERAUSFORDERUNGEN.TryGetValue(id, out var h) && h.BisUs > jetzt
+        if (k.Sp.Herausforderungen.TryGetValue(id, out var h) && h.BisUs > jetzt
             && k.IndexVonId.TryGetValue(h.Kopf, out int hk) && !k.Tot[hk]
             && k.Oberhaupt.TryGetValue(h.Familie, out int ok) && ok == hk
             && (!k.LehenVon.TryGetValue(h.Familie, out ulong hr) || hr != id))
@@ -215,21 +153,21 @@ public static partial class Module
         }
         else
         {
-            if (HERAUSFORDERUNGEN.Remove(id, out var alt)) k.Herausgefordert.Remove(alt.Kopf);
-            if (HERAUSFORDERUNG_PAUSE.TryGetValue(id, out long bis) && bis > jetzt) return false;
-            HERAUSFORDERUNG_PAUSE[id] = jetzt + HERAUSFORDERUNG_SUCHE_S * US_PRO_S;
+            if (k.Sp.Herausforderungen.Remove(id, out var alt)) k.Herausgefordert.Remove(alt.Kopf);
+            if (k.Sp.HerausforderungPause.TryGetValue(id, out long bis) && bis > jetzt) return false;
+            k.Sp.HerausforderungPause[id] = jetzt + HERAUSFORDERUNG_SUCHE_S * US_PRO_S;
             if (!ZielFamilieSuchen(k, i, out kopf, out familie)) return false;
             ulong kopfId = k.Npcs[kopf].NpcId;
-            HERAUSFORDERUNGEN[id] = (kopfId, familie, jetzt + HERAUSFORDERUNG_S * US_PRO_S);
+            k.Sp.Herausforderungen[id] = (kopfId, familie, jetzt + HERAUSFORDERUNG_S * US_PRO_S);
             k.Herausgefordert[kopfId] = id;
-            HerrZaehler(k.MapId).Herausforderungen++;
+            HerrZaehler(k).Herausforderungen++;
         }
 
         k.Aktionen[i] = (byte)Aktion.Herausfordern;
         var ko = k.Npcs[kopf];
         bool passtSichAn = Faehig(k, kopf, FAEHIG_PASST_SICH_AN); // Jedermann: fügt sich ohne Kampf ein
         if (Cheb(n.PosX, n.PosY, ko.PosX, ko.PosY) > NPC_ANGRIFF_REICHWEITE)
-            Laufen(ctx, k, i, ko.PosX, ko.PosY, weg: false, sprint: true, jetzt);
+            Laufen(k, i, ko.PosX, ko.PosY, weg: false, sprint: true);
         var jetztN = k.Npcs[i];
         if (passtSichAn)
         {
@@ -237,13 +175,13 @@ public static partial class Module
                 Annektieren(k, id, familie, kopf, kampflos: true);
             return true;
         }
-        ZielAngreifenWennNah(ctx, k, i, new Ziel { Gefunden = true, X = ko.PosX, Y = ko.PosY, NpcIndex = kopf, SpielerIndex = -1 }, jetzt);
+        ZielAngreifenWennNah(k, i, new Ziel { Gefunden = true, X = ko.PosX, Y = ko.PosY, NpcIndex = kopf, SpielerIndex = -1 }, jetzt);
         return true;
     }
 
     // Nächstes Oberhaupt (zum Herrscher) einer fremden Familie, deren Langhaus in Reichweite eines Langhauses
     // seiner Herrschaft liegt. Ohne eigenes Langhaus zählt seine Position.
-    private static bool ZielFamilieSuchen(KartenZustand k, int i, out int kopf, out ulong familie)
+    public static bool ZielFamilieSuchen(KartenZustand k, int i, out int kopf, out ulong familie)
     {
         kopf = -1;
         familie = 0;
@@ -275,19 +213,19 @@ public static partial class Module
 
     // Aus NpcGreiftNpcAn, nachdem opfer gestorben ist: war es ein herausgefordertes Oberhaupt und gehört der
     // Angreifer zur Herrschaft des Herausforderers, ist die Familie annektiert.
-    private static void HerausforderungEntschieden(KartenZustand k, int angreifer, int opfer)
+    public static void HerausforderungEntschieden(KartenZustand k, int angreifer, int opfer)
     {
         if (k.Herausgefordert.Count == 0) return;
         ulong opferId = k.Npcs[opfer].NpcId;
         if (!k.Herausgefordert.TryGetValue(opferId, out ulong herr)) return;
-        if (!HERAUSFORDERUNGEN.TryGetValue(herr, out var h) || h.Kopf != opferId) return;
+        if (!k.Sp.Herausforderungen.TryGetValue(herr, out var h) || h.Kopf != opferId) return;
         if (HerrscherVon(k, angreifer) != herr) return;
         Annektieren(k, herr, h.Familie, opfer, kampflos: false);
     }
 
     // Familie (bzw. die ganze Herrschaft ihres Oberhaupts, wenn es selbst Herrscher war) geht an herr über; danach
     // Frieden innerhalb der Herrschaft.
-    private static void Annektieren(KartenZustand k, ulong herr, ulong familie, int kopf, bool kampflos)
+    public static void Annektieren(KartenZustand k, ulong herr, ulong familie, int kopf, bool kampflos)
     {
         ulong kopfId = k.Npcs[kopf].NpcId;
         int familien = 1;
@@ -297,21 +235,21 @@ public static partial class Module
             foreach (var (gid, r) in k.LehenVon) if (r == alt) uebernommen.Add(gid);
             foreach (var gid in uebernommen) LehenSetzen(k, gid, herr);
             familien = uebernommen.Count;
-            HERAUSFORDERUNGEN.Remove(alt);
+            k.Sp.Herausforderungen.Remove(alt);
         }
         else LehenSetzen(k, familie, herr);
-        HERAUSFORDERUNGEN.Remove(herr);
+        k.Sp.Herausforderungen.Remove(herr);
         k.Herausgefordert.Remove(kopfId);
-        var z = HerrZaehler(k.MapId);
+        var z = HerrZaehler(k);
         if (kampflos) z.Kampflos++; else z.Siege++;
         HerrschaftsFrieden(k, herr);
-        Log.Info($"Karte {k.MapId}: Herrscher #{herr} {(kampflos ? "nimmt" : "erobert")} Familie #{familie} " +
+        k.Sp.Log.Info($"Karte {k.MapId}: Herrscher #{herr} {(kampflos ? "nimmt" : "erobert")} Familie #{familie} " +
                  $"(Oberhaupt #{kopfId}{(familien > 1 ? $", mit seiner ganzen Herrschaft: {familien} Familien" : "")}).");
     }
 
     // Nach einer Annexion: Alarme gegen Mitglieder der eigenen Herrschaft enden (sonst kämpften die neuen Familien
     // noch ALARM_S lang weiter gegen ihren Herrscher).
-    private static void HerrschaftsFrieden(KartenZustand k, ulong herr)
+    public static void HerrschaftsFrieden(KartenZustand k, ulong herr)
     {
         for (int i = 0; i < k.Npcs.Length; i++)
         {
@@ -332,15 +270,15 @@ public static partial class Module
 
     // Qi-Tribut: jeder Sammler einer Herrschaft gibt alle TRIBUT_TAKT Ticks TRIBUT_ANTEIL seines Qi an den Herrscher
     // (gestaffelt pro NPC, ohne Laufweg). Ist der Herrscher voll, versucht er den Durchbruch.
-    private static void HerrschaftTribut(ReducerContext ctx, KartenZustand k, ulong tick)
+    public static void HerrschaftTribut(KartenZustand k, ulong tick)
     {
         if (k.LehenVon.Count == 0) return;
-        var z = HerrZaehler(k.MapId);
+        var z = HerrZaehler(k);
         for (int i = 0; i < k.Npcs.Length; i++)
         {
             if (k.Tot[i] || k.Npcs[i].Art != (byte)NpcArt.Mensch || !ImTakt(k.Npcs[i].NpcId, tick, TRIBUT_TAKT)) continue;
             ulong herr = HerrscherVon(k, i), id = k.Npcs[i].NpcId;
-            if (herr == 0 || herr == id || !Lebt(k, herr)) continue;
+            if (herr == 0 || herr == id || !k.Lebt(herr)) continue;
             if (!k.Qi.TryGetValue(id, out var q) || !KannSammeln(q) || q.Qi == 0) continue;
             if (!k.Qi.TryGetValue(herr, out var hq) || hq.Qi >= hq.QiMaximum) continue;
             ulong menge = Math.Min((ulong)(q.Qi * TRIBUT_ANTEIL), hq.QiMaximum - hq.Qi);
@@ -350,13 +288,13 @@ public static partial class Module
             hq.Qi += menge;
             QiSchreiben(k, hq);
             z.Tribut += menge;
-            if (hq.Qi >= hq.QiMaximum) NpcDurchbruch(ctx, k, herr);
+            if (hq.Qi >= hq.QiMaximum) NpcDurchbruch(k, herr);
         }
     }
 
     // Ende von OekoKarte: Familien ohne lebendes Mitglied fallen aus ihrer Herrschaft; ist ein Herrscher tot,
     // übernimmt das Mitglied der Herrschaft mit der höchsten Stufe (bei Gleichstand das älteste), sonst zerfällt sie.
-    private static void HerrschaftPflegen(KartenZustand k)
+    public static void HerrschaftPflegen(KartenZustand k)
     {
         if (k.LehenVon.Count == 0) return;
         List<ulong>? leer = null;
@@ -364,9 +302,9 @@ public static partial class Module
         if (leer != null) foreach (var gid in leer) LehenEntfernen(k, gid);
 
         var tote = new HashSet<ulong>();
-        foreach (var herr in k.LehenVon.Values) if (!Lebt(k, herr)) tote.Add(herr);
+        foreach (var herr in k.LehenVon.Values) if (!k.Lebt(herr)) tote.Add(herr);
         if (tote.Count == 0) return;
-        var z = HerrZaehler(k.MapId);
+        var z = HerrZaehler(k);
         foreach (var herr in tote)
         {
             int beste = -1;
@@ -386,28 +324,28 @@ public static partial class Module
             {
                 foreach (var gid in familien) LehenEntfernen(k, gid);
                 z.Zerfallen++;
-                Log.Info($"Karte {k.MapId}: Herrschaft von #{herr} zerfällt ({familien.Count} Familien werden frei).");
+                k.Sp.Log.Info($"Karte {k.MapId}: Herrschaft von #{herr} zerfällt ({familien.Count} Familien werden frei).");
                 continue;
             }
             ulong nachfolger = k.Npcs[beste].NpcId;
             foreach (var gid in familien) LehenSetzen(k, gid, nachfolger);
             z.Nachfolgen++;
-            Log.Info($"Karte {k.MapId}: #{nachfolger} (Stufe {besteStufe}) folgt Herrscher #{herr} nach ({familien.Count} Familien).");
+            k.Sp.Log.Info($"Karte {k.MapId}: #{nachfolger} (Stufe {besteStufe}) folgt Herrscher #{herr} nach ({familien.Count} Familien).");
         }
     }
 
     // Einmal pro Spielminute (VerlaufSchreiben).
-    private static void HerrschaftLoggen(KartenZustand k)
+    public static void HerrschaftLoggen(KartenZustand k)
     {
-        var z = HerrZaehler(k.MapId);
+        var z = HerrZaehler(k);
         if (k.LehenVon.Count == 0 && z.Herausforderungen == 0 && z.Nachfolgen == 0 && z.Zerfallen == 0) return;
         var groesse = new Dictionary<ulong, int>();
         foreach (var herr in k.LehenVon.Values) groesse[herr] = groesse.TryGetValue(herr, out int g) ? g + 1 : 1;
         int groesste = 0, mehrere = 0;
         foreach (var g in groesse.Values) { groesste = Math.Max(groesste, g); if (g > 1) mehrere++; }
-        Log.Info($"Herrschaft Karte {k.MapId}: herrschaften {groesse.Count} (davon {mehrere} mit mehreren Familien), " +
+        k.Sp.Log.Info($"Herrschaft Karte {k.MapId}: herrschaften {groesse.Count} (davon {mehrere} mit mehreren Familien), " +
                  $"familien {k.LehenVon.Count}, groesste {groesste}, herausforderungen {z.Herausforderungen}, siege {z.Siege}, " +
                  $"kampflos {z.Kampflos}, nachfolgen {z.Nachfolgen}, zerfallen {z.Zerfallen}, tribut {z.Tribut} seit letztem Log");
-        HERRSCHAFTS_ZAEHLER[k.MapId] = new HerrschaftsZaehler();
+        k.Sp.HerrschaftsZaehler[k.MapId] = new HerrschaftsZaehler();
     }
 }

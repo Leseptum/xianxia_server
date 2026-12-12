@@ -1,6 +1,6 @@
 // Reine Hilfsfunktionen und Beschriftungen für den Info-Tab des Editors (editor.ts) - ohne DOM
 // und SDK, damit sie testbar bleiben. Die Namen-Arrays sind wie npc.ts von Hand mit den
-// C#-Enums synchron zu halten: Aktion/Ausdauer (Einblick.cs), Ernaehrung (Npcs.cs).
+// C#-Enums synchron zu halten: Aktion/Ausdauer (kern/Simulation/Einblick.cs), Ernaehrung (kern/Simulation/Arten.cs).
 
 import { NPC_ART_NAMES } from "./npc";
 
@@ -34,7 +34,7 @@ export interface ZugWirkungText {
 
 /**
  * Umgesetzte Wirkungen je Charakterzug (Index = Byte-Wert, 0 = keiner), von Hand gespiegelt aus
- * ZUG_WIRKUNG in Charakterzuege.cs. Geplantes steht in CHARAKTERZUEGE.md, nicht hier.
+ * ZUG_WIRKUNG in kern/Simulation/Charakterzuege.cs. Geplantes steht in CHARAKTERZUEGE.md, nicht hier.
  */
 export const ZUG_WIRKUNGEN: ZugWirkungText[][] = [
   [],
@@ -138,7 +138,7 @@ export function name(liste: readonly string[], index: number): string {
   return liste[index] ?? `#${index}`;
 }
 
-/** Bitmaske über NpcArt (wie Maske() in Npcs.cs) -> Artnamen. */
+/** Bitmaske über NpcArt (wie Arten.Maske() in kern/Simulation/Arten.cs) -> Artnamen. */
 export function artenAusMaske(maske: number): string[] {
   const namen: string[] = [];
   for (let art = 0; art < NPC_ART_NAMES.length; art++) {

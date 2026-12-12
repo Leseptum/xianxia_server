@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Zerlegt die gemessenen NpcTicks in Phasen (nur lesen, nichts am Server).
 
-Der NpcTick (spacetimedb/Npcs.cs) vermisst etwa alle 30 s echter Zeit zwei aufeinanderfolgende
+Der NpcTick (spacetimedb/Tick/NpcTick.cs, Messung in kern/Simulation/SimSpeicher.cs) vermisst etwa alle 30 s echter Zeit zwei aufeinanderfolgende
 Ticks: einen mit Nachwachsen (und jeden zweiten mit Erholung) und einen normalen. Dazwischen
 schreibt er "NpcTick Messpunkt <phase> ..."-Zeilen; der Host stempelt jede Logzeile mit echter
 Uhrzeit, die Abstände sind die Laufzeiten der Phasen (Stopwatch ist in WASM unbrauchbar).

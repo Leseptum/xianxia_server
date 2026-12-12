@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints the measured NpcTick duration from the server log. NpcTick logs a
-# "NpcTick Start" / "NpcTick Ende: N NPCs" pair roughly every 30 s (see Npcs.cs);
+# "NpcTick Start" / "NpcTick Ende: N NPCs" pair roughly every 30 s (see spacetimedb/Tick/NpcTick.cs);
 # the host timestamps each log line with real wall-clock time, so the gap between
 # the two lines is the tick's actual runtime (Stopwatch is unusable inside WASM).
 #

@@ -1,6 +1,6 @@
 import { tables, type DbConnection } from "./module_bindings";
 
-// Biom enum values match spacetimedb/Lib.cs's `Biom` byte enum. The biome is the map generator's
+// Biom enum values match kern/Welt/Gelaende.cs's `Biom` byte enum. The biome is the map generator's
 // value (which landscape a tile belongs to); gameplay (walkability, resources) uses the Boden.
 export const BIOM = { WASSER: 0, STRAND: 1, EBENE: 2, WALD: 3, BERG: 4, SCHNEE: 5, WUESTE: 6, SUMPF: 7 } as const;
 export type Biom = (typeof BIOM)[keyof typeof BIOM];
@@ -25,11 +25,11 @@ export function biomColorCss(biom: number): string {
   return `rgb(${r},${g},${b})`;
 }
 
-// Boden enum values match spacetimedb/Lib.cs's `Boden` byte enum: what a tile is made of. Decides
+// Boden enum values match kern/Welt/Gelaende.cs's `Boden` byte enum: what a tile is made of. Decides
 // walkability (not Wasser/Fels) and resources; the client draws the ground by Boden.
 export const BODEN = {
   WASSER: 0, SAND: 1, GRAS: 2, WALDBODEN: 3, FELS: 4, SCHNEE: 5, SCHLAMM: 6, ERDE: 7,
-  HASENBAU: 8, // von Hasen auf Gras gegraben (Npcs.cs: Bau), zerfällt, wenn die Herde ausstirbt
+  HASENBAU: 8, // von Hasen auf Gras gegraben (kern/Simulation/Baue.cs), zerfällt, wenn die Herde ausstirbt
   WOLFSBAU: 9, // von Wölfen auf Waldboden gegraben
   LANGHAUS: 10, // von einer Menschenfamilie auf Gras gebaut, 2x1 Kacheln (Bau.x und Bau.x + 1)
 } as const;

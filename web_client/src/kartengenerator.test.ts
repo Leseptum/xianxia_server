@@ -25,7 +25,7 @@ function mit(p: Partial<KartenParameter>): KartenParameter {
 }
 
 describe("Zufall (Mulberry32)", () => {
-  it("liefert feste Werte je Seed - dieselben wie Zufall in Kartengenerator.cs", () => {
+  it("liefert feste Werte je Seed - dieselben wie Zufall in kern/Welt/Kartengenerator.cs", () => {
     const z = new Zufall(42);
     const werte = [z.naechste(), z.naechste(), z.naechste()];
     // Referenzwerte von Mulberry32(42); ändern sich nur, wenn der PRNG geändert wird (dann auch in C#).
@@ -55,7 +55,7 @@ describe("karteGenerieren", () => {
   });
 
   it("Standardkarte = Prüfsumme, die Init auf dem Server loggt", () => {
-    // Init (Lib.cs) loggt "Standardkarte generiert, Prüfsumme ..." - gleicher Wert = TS und C#
+    // Init (spacetimedb/Reducer/Karten.cs) loggt "Standardkarte generiert, Prüfsumme ..." - gleicher Wert = TS und C#
     // erzeugen dieselben Bytes. Ändert sich der Generator, beide Seiten anpassen und hier nachziehen.
     const e = karteGenerieren(STANDARD_PARAMETER, KARTE_BREITE, KARTE_HOEHE);
     expect(e.kacheln.length).toBe(KARTE_BREITE * KARTE_HOEHE * BYTES_PRO_KACHEL);

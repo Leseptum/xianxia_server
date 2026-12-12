@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Zerlegt die handeln-Phase des NpcTick nach Zweigen (nur lesen, nichts am Server).
 
-In den ersten Messticks nach einem Publish (ZWEIG_MESSTICKS in spacetimedb/Npcs.cs) schreibt
+In den ersten Messticks nach einem Publish (Messung.ZWEIG_MESSTICKS in kern/Simulation/SimSpeicher.cs) schreibt
 NpcHandeln nach jedem NPC eine Zeile "NpcZweig <aktion> <art> <sammelt> <zug>". Der Host stempelt
 jede Logzeile mit echter Uhrzeit; der Abstand zur vorigen Zeile ist die Laufzeit dieses NPCs plus
 die Kosten der Logzeile selbst. Diese werden vorher mit 100 "NpcZweig eichung"-Zeilen ohne Arbeit
@@ -31,7 +31,7 @@ from datetime import datetime
 
 ZEILE = re.compile(r"^(\d{4}-\d\d-\d\dT[\d:.]+)Z?\s.*?Npc(Zweig|Schritt) (\S+)(?: (\S+) (\S+) (\S+)|.*)$")
 ARTEN = {"0": "Hase", "1": "Wolf", "2": "Mensch"}
-STICHPROBE = 8  # ZWEIG_STICHPROBE in Npcs.cs: jeder 8. NPC schreibt zusätzlich NpcSchritt-Zeilen
+STICHPROBE = 8  # Messung.ZWEIG_STICHPROBE in kern/Simulation/SimSpeicher.cs: jeder 8. NPC schreibt zusätzlich NpcSchritt-Zeilen
 ZUEGE = ["-", "Unschuldiger", "Jedermann", "Held", "Fuersorger", "Entdecker", "Rebell",
          "Liebender", "Schoepfer", "Narr", "Weiser", "Magier", "Herrscher"]
 

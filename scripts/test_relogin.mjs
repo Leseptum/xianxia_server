@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Regression test for the relogin bug found & fixed in spacetimedb/Lib.cs
+// Regression test for the relogin bug found & fixed in the server (now spacetimedb/Reducer/Spieler.cs)
 // (see CLAUDE.md / the PlayerSession table): before that fix, logging in as
 // an existing player from a *different* connection/Identity (a new browser
 // tab, a cleared session, a different device - exactly what this script
@@ -39,7 +39,7 @@ function sha256Hex(text) {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
-// Must match Player's field order in Lib.cs exactly (rows decode positionally).
+// Must match Player's field order in spacetimedb/Tabellen/Spieler.cs exactly (rows decode positionally).
 const PlayerRow = t.row({
   playerId: t.u64().primaryKey().name("player_id"),
   mapId: t.u32().name("map_id"),
@@ -60,7 +60,7 @@ const LoginAttemptRow = t.row({
   success: t.bool(),
 });
 
-// Must match WorldTile's field order in Lib.cs exactly (rows decode positionally).
+// Must match WorldTile's field order in spacetimedb/Tabellen/Welt.cs exactly (rows decode positionally).
 const WorldTileRow = t.row({
   tileId: t.u64().primaryKey().name("tile_id"),
   mapId: t.u32().name("map_id"),
@@ -141,7 +141,7 @@ async function openConnection() {
   return conn;
 }
 
-// Mirrors IstBegehbar in Lib.cs: missing tile = walkable, Boden Wasser(0)/Fels(4) = blocked.
+// Mirrors IstBegehbar in spacetimedb/Modul.cs: missing tile = walkable, Boden Wasser(0)/Fels(4) = blocked.
 const WASSER = 0;
 const FELS = 4;
 function isWalkable(conn, x, y) {
@@ -189,7 +189,7 @@ if (!rowA) {
 }
 ok(`registered, playerId=${rowA.playerId}, qi=${rowA.qi}`);
 
-// Menge pro qi_sammeln wie QiSammeln in Lib.cs: max(1, round(QI_PRO_SAMMELN 10 · Begabung/50)) auf Stufe 0.
+// Menge pro qi_sammeln wie QiSammeln in spacetimedb/Reducer/Spieler.cs: max(1, round(QI_PRO_SAMMELN 10 · Begabung/50)) auf Stufe 0.
 // Begabung/5 hat nie einen Rest von genau 0,5, also rundet JS wie C# (Math.Round, ToEven).
 const menge = BigInt(Math.max(1, Math.round((10 * rowA.begabung) / 50)));
 await connA.reducers.qiSammeln({});

@@ -1,6 +1,10 @@
 # SpacetimeDB build artifacts
 spacetimedb/obj/
 spacetimedb/bin/
+# kern/ (Xianxia.Welt, Xianxia.Simulation, Tests)
+kern/**/bin/
+kern/**/obj/
+kern/Tests/TestResults/
 *.tar.gz
 *.deb
 dotnet-install.sh

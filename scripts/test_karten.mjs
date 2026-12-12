@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Black-box test for map creation/deletion (spacetimedb/Lib.cs KarteSpeichern/KarteLoeschen):
+// Black-box test for map creation/deletion (spacetimedb/Reducer/Karten.cs KarteSpeichern/KarteLoeschen):
 //   1. a map generated with web_client/src/kartengenerator.ts (as the editor preview does) is
 //      sent as bytes over an SDK connection (~320 KB reducer argument);
 //   2. world_meta carries the parameters, every world_tile matches the sent bytes, no NPCs (maps start empty);
@@ -37,7 +37,7 @@ const HTTP_URI = WS_URI.replace(/^ws/, "http");
 const EDITOR_HASH = (process.argv[3] ?? readFileSync(join(__dirname, "..", "editorpasswort"), "utf8")).trim();
 const DB = process.argv[4] ?? "xianxia";
 
-// Field order must match KartenParameter in Kartengenerator.cs (decoded positionally).
+// Field order must match KartenParameter in spacetimedb/Tabellen/Welt.cs (decoded positionally).
 const KartenParameter = t.object("KartenParameter", {
   seed: t.i32(),
   wasserAnteil: t.f64(),

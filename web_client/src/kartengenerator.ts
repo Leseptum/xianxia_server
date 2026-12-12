@@ -1,7 +1,7 @@
 // Kartengenerator: Höhe + Feuchtigkeit -> Biome, Flüsse/Seen, Ressourcen in Clustern.
 //
 // Reine Logik ohne SDK/DOM-Abhängigkeit (auch von scripts/karten_vorschau.mjs direkt unter Node
-// geladen) - deshalb keine Imports. 1:1-Port in spacetimedb/Kartengenerator.cs (dort für Init,
+// geladen) - deshalb keine Imports. 1:1-Port in kern/Welt/Kartengenerator.cs (dort für Init,
 // die Standardkarte): gleiche Reihenfolge der Operationen, nur double-Arithmetik (+, -, *, /,
 // floor, sqrt - alles IEEE-exakt in V8 wie in WASM), eigener PRNG (Mulberry32) statt
 // System.Random/Math.random, Schwellen über sortierte double-Arrays statt Rängen (Gleichstände
@@ -12,7 +12,7 @@ export const KARTE_BREITE = 256;
 export const KARTE_HOEHE = 256;
 export const BYTES_PRO_KACHEL = 5; // biom, kraeuter, spirit_stones, holz, erz
 
-// Biom-Bytes wie das Biom-Enum in Lib.cs.
+// Biom-Bytes wie das Biom-Enum in kern/Welt/Gelaende.cs.
 export const B = { WASSER: 0, STRAND: 1, EBENE: 2, WALD: 3, BERG: 4, SCHNEE: 5, WUESTE: 6, SUMPF: 7 } as const;
 
 export interface KartenParameter {
@@ -47,7 +47,7 @@ export const PARAMETER_GRENZEN = {
   fluesse: [0, 16],
 } as const;
 
-// Feste Generator-Konstanten (gleich in Kartengenerator.cs).
+// Feste Generator-Konstanten (gleich in kern/Welt/Kartengenerator.cs).
 const LACUNARITY = 2.0;
 const GRAT_STAERKE = 0.8; // wie stark Grat-Rauschen Gebirgsketten aufwirft
 const SCHNEE_ANTEIL = 0.03; // Anteile am Land (Quantile der Höhe)

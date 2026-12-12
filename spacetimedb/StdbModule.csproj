@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- SpacetimeDB-Modul: Tabellen, Reducer, Tick-Anbindung. Die Regeln liegen in den Bibliotheken unter
+       ../kern (ohne SpacetimeDB-Abhängigkeit, getestet in ../kern/Tests); sie werden mit ins WASM gebaut. -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <RuntimeIdentifier>wasi-wasm</RuntimeIdentifier>
@@ -9,6 +11,11 @@
 
   <ItemGroup>
     <PackageReference Include="SpacetimeDB.Runtime" Version="2.3.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../kern/Welt/Xianxia.Welt.csproj" />
+    <ProjectReference Include="../kern/Simulation/Xianxia.Simulation.csproj" />
   </ItemGroup>
 
 </Project>

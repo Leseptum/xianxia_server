@@ -1,4 +1,4 @@
-// NPC_ART_NAMES/NPC_FARBEN must stay in sync with NpcArt in Npcs.cs - same manual-sync caveat
+// NPC_ART_NAMES/NPC_FARBEN must stay in sync with NpcArt in kern/Simulation/Arten.cs - same manual-sync caveat
 // as world.ts's BIOM_FARBEN vs. the server's Biom enum. Shared between app.ts/client (play
 // clients) and editor.ts (map editor; it has its own editor colours in editorInfo.ts).
 export const NPC_ART_NAMES = ["Hase", "Wolf", "Mensch"];
@@ -10,7 +10,7 @@ export const NPC_FARBEN = ["#c98a3c", "#8a8f9c", "#e9b98f"]; // Hase: hellbraun,
 export const NPC_ART_MENSCH = 2;
 
 /**
- * Charakterzüge (enum Charakterzug in Kultivierung.cs, die 12 Archetypen aus notiz.txt), indiziert
+ * Charakterzüge (enum Charakterzug in kern/Simulation/Charakterzuege.cs, die 12 Archetypen aus notiz.txt), indiziert
  * nach dem Byte-Wert: 0 = noch nicht erwacht. Bei Änderungen am Server-Enum von Hand nachziehen.
  */
 export const CHARAKTERZUG_NAMEN = [
@@ -36,7 +36,7 @@ export interface KultivierungAnzeige {
   charakterzug: number;
 }
 
-/** Kultivierung verlängert das Leben: +100 % pro Stufe (LEBEN_PRO_STUFE in Kultivierung.cs). */
+/** Kultivierung verlängert das Leben: +100 % pro Stufe (LEBEN_PRO_STUFE in kern/Simulation/Kultivierung.cs). */
 export const LEBEN_PRO_STUFE = 1.0;
 
 /** Lebensdauer eines Menschen auf dieser Stufe, aus der Grund-Lebensdauer seiner Art (npc_profil). */
