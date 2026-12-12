@@ -2,20 +2,20 @@ using SpacetimeDB;
 using System;
 using System.Collections.Generic;
 
-// NPC-Ökosystem: Tabellen, Verhaltensprofile, Spawn, die beiden Ticks und die NPC-bezogenen
-// Reducer. Gleiche partielle Klasse wie Lib.cs - nur zur Übersicht in eine eigene Datei gelegt.
+// NPC-Ökosystem: Tabellen, Verhaltensprofile, die beiden Ticks und die NPC-bezogenen
+// Reducer (Editor setzt NPCs, neue Karten starten leer). Gleiche partielle Klasse wie Lib.cs - nur zur Übersicht in eine eigene Datei gelegt.
 //
 // Spieluhr (SimUhr): jeder NpcTick ist SIM_TICK_US Spielzeit; alle NPC-Zeiten (Hunger, Alter,
 // Cooldowns, Nachwachsen, Erholung) rechnen mit ihr statt mit der echten Zeit. Der Zeitraffer
 // (SimUhr.Faktor, Editor-Reducer ZeitrafferSetzen) bestimmt nur, wie oft der Tick in echter Zeit
 // läuft. Schafft der Server das Intervall nicht, läuft die ganze Simulation gleichmäßig langsamer.
 // Pause (SimUhr.Pausiert, Editor-Reducer SimulationPausieren): der NpcTickTimer wird entfernt,
-// die Spieluhr steht - kein NPC handelt, nichts wächst nach, niemand verhungert. Nur global,
-// weil alle Karten eine Spielzeit teilen (eine pausierte Karte hätte beim Fortsetzen veraltete
-// Hunger-/Alterszeitstempel). Spieler laufen weiter in echter Zeit (OekoTick).
+// die Spieluhr steht - kein NPC handelt, nichts wächst nach, niemand verhungert. Einzelne Karten
+// hält KartePausieren an: die Uhr läuft weiter, die Karte wird übersprungen und ihre Zeiten werden
+// beim Fortsetzen um die Pausendauer verschoben. Spieler laufen weiter in echter Zeit (OekoTick).
 // Im NpcTick laufen alle NPC-Teile, jeweils in ihrem Takt (alle n Ticks, pro NPC über die NpcId
 // gestaffelt, damit keine Lastspitzen entstehen):
-//   jeder Tick: Wahrnehmen -> Fliehen / Jagen+Angreifen / Fressen / Annähern / Wandern
+//   jeder Tick: Wahrnehmen und Handeln (Priorität siehe NpcHandeln)
 //   TOD_TAKT, GRUPPEN_TAKT, FORTPFLANZUNG_TAKT: gestaffelt pro NPC
 //   jeder Tick, nur fällige Zeilen (Index auf FaelligAbUs): Nachwachsen, Erde -> Gras
 // OekoTick (5 s echte Zeit): nur noch Spieler-Regeneration - Spieler leben in echter Zeit.
@@ -49,7 +49,7 @@ public static partial class Module
     private const int    FUTTER_SUCHRADIUS      = 3;
     private const long   NACHWACHS_S            = 120;  // pro Ressourceneinheit und Kachel (Holz) ...
     private const long   NACHWACHS_STREUUNG_S   = 15;   // ... plus 0-15 s Zufall (NachwachsFaellig)
-    private const double KRAEUTER_NACHWACHS_CHANCE = 0.25; // Kräuter wachsen nur bei jedem 4. fälligen Nachwachsen -> ~480 s pro Einheit
+    private const double KRAEUTER_NACHWACHS_CHANCE = 0.25; // Kräuter wachsen nur bei jedem 4. fälligen Nachwachsen -> ~510 s pro Einheit
     private const long   ERDE_ERHOLUNG_S        = 1800; // so lange nach dem Kahlfressen wird Erde wieder Gras
     private const float  ALTERSTOD_CHANCE       = 0.2f; // pro Prüfung (TOD_TAKT) ab Erreichen der Lebensdauer
     private const float  ERWACHSEN_ANTEIL       = 0.1f; // Anteil der Lebensdauer bis zur Fortpflanzungsfähigkeit
@@ -581,6 +581,7 @@ public static partial class Module
         OEKO_ZAEHLER.Remove(mapId);
         LETZTE_VERLAUFSMINUTE.Remove(mapId);
         VERHALTEN_ZAEHLER.Remove(mapId);
+        KULTIVIERUNGS_ZAEHLER.Remove(mapId);
     }
 
     private static TerrainCacheEintrag TerrainCache(ReducerContext ctx, uint mapId)
@@ -1085,6 +1086,7 @@ public static partial class Module
         if (k == null)
         {
             BaueAufloesen(ctx, mapId); // letzte Tiere z. B. im Editor gelöscht: Baue zerfallen trotzdem
+            LetzteVerlaufszeileLeer(ctx, mapId, jetzt);
             return 0;
         }
         if (ZWEIGTICK)
@@ -1122,13 +1124,14 @@ public static partial class Module
         return k.Lebend;
     }
 
-    // Ein Entscheidungsschritt pro NPC und Tick, in fester Priorität:
-    // Bedrohung -> fliehen; hungrig + Beute -> jagen/angreifen; hungrig -> Kräuter fressen/suchen;
-    // sonst mit WanderChance wandern.
+    // Ein Entscheidungsschritt pro NPC und Tick, in fester Priorität: Alarm (auch Held) -> kämpfende Gruppe:
+    // zusammenrücken -> Bedrohung fliehen ->
+    // hungrig jagen -> Rudeljagd -> hungrig Kräuter fressen/suchen -> Streifzug -> Bausuche -> zum Bau
+    // (paarungsbereit) -> Qi spenden -> Zusammenhalt -> heilen -> Leerlauf der Charakterzüge -> meditieren ->
+    // mit WanderChance wandern.
     private static void NpcHandeln(ReducerContext ctx, KartenZustand k, int i, long jetzt)
     {
-        var p = ProfilVon(k, i); // Artprofil, für erwachte Menschen nach Charakterzug angepasst
-        if (AuraHat(k, i, AURA_SPASS)) p.HungrigNachS = (int)(p.HungrigNachS * SPASS_HUNGER_FAKTOR); // Narr in der Nähe
+        var p = ProfilVon(k, i); // Artprofil, angepasst nach Charakterzug und Auren (Narr in der Nähe: später hungrig)
         bool hungrig = IstHungrig(p, k.Zustand[i], jetzt);
         k.Aktionen[i] = (byte)Aktion.Nichts;
         Schritt("profil");
@@ -1155,6 +1158,9 @@ public static partial class Module
             }
             return;
         }
+        // Die Gruppe kämpft, der Feind ist aber außer Reichweite: Kämpfer rücken zusammen.
+        if (p.Schaden > 0 && KampfSammeln(ctx, k, i, jetzt)) { k.Aktionen[i] = (byte)Aktion.KampfSammeln; return; }
+        Schritt("kampfsammeln");
 
         var bedrohung = NaechstesZiel(k, i, p.BedrohungMaske, p.FliehtVorSpielern, p.Wahrnehmungsradius, ohneVertraute: true);
         Schritt("bedrohung");
@@ -1613,21 +1619,41 @@ public static partial class Module
 
     // Aktiver Feind des NPCs: der Gruppenalarm, sonst der eigene (Einzelgänger verteidigen
     // sich selbst). Nur, solange der Feind lebt/auf der Karte ist und innerhalb ALARM_RADIUS steht.
+    // Beide werden geprüft: steht der Feind der Gruppe außer Reichweite, zählt der eigene Angreifer daneben
+    // trotzdem (vorher verdeckte ein aktiver Gruppenalarm den eigenen Feind ganz).
     private static Ziel AlarmZiel(KartenZustand k, int i, long jetzt)
     {
-        var keins = new Ziel { NpcIndex = -1, SpielerIndex = -1 };
         var z = k.Zustand[i];
-        ulong feindNpc = 0, feindSpieler = 0;
         if (z.GruppeId != 0 && k.Gruppen.TryGetValue(z.GruppeId, out var g) && g.FeindBisUs > jetzt)
         {
-            feindNpc = g.FeindNpcId; feindSpieler = g.FeindSpielerId;
+            var gruppenFeind = FeindInReichweite(k, i, g.FeindNpcId, g.FeindSpielerId);
+            if (gruppenFeind.Gefunden) return gruppenFeind;
         }
-        else if (z.FeindBisUs > jetzt)
-        {
-            feindNpc = z.FeindNpcId; feindSpieler = z.FeindSpielerId;
-        }
-        else return keins;
+        if (z.FeindBisUs > jetzt) return FeindInReichweite(k, i, z.FeindNpcId, z.FeindSpielerId);
+        return new Ziel { NpcIndex = -1, SpielerIndex = -1 };
+    }
 
+    // Kämpft die Gruppe (Alarm aktiv), sieht dieses Mitglied den Feind aber nicht in ALARM_RADIUS: Kämpfer rücken
+    // zur Gruppenmitte auf (enger als der normale Zusammenhalt) und halten dort, bis der Alarm abläuft - so kämpft
+    // die Gruppe geschlossen, statt dass ein Teil weiterfrisst oder wegwandert. Nutzer, 12.12.2026.
+    private const int KAMPF_GRUPPEN_RADIUS = 2;
+
+    private static bool KampfSammeln(ReducerContext ctx, KartenZustand k, int i, long jetzt)
+    {
+        ulong gid = k.Zustand[i].GruppeId;
+        if (gid == 0 || !k.Gruppen.TryGetValue(gid, out var g) || g.Anzahl <= 1 || g.FeindBisUs <= jetzt) return false;
+        if (OhneZusammenhalt(k, i)) return false; // Entdecker zieht allein umher
+        var n = k.Npcs[i];
+        int mx = g.MitteX, my = g.MitteY;
+        if (Cheb(n.PosX, n.PosY, mx, my) > KAMPF_GRUPPEN_RADIUS) Laufen(ctx, k, i, mx, my, weg: false, sprint: false, jetzt);
+        else { k.AktZielGesetzt[i] = true; k.AktZielX[i] = (short)mx; k.AktZielY[i] = (short)my; }
+        return true;
+    }
+
+    // Feind (NPC oder Spieler) als Ziel, wenn er lebt bzw. online auf der Karte ist und in ALARM_RADIUS steht.
+    private static Ziel FeindInReichweite(KartenZustand k, int i, ulong feindNpc, ulong feindSpieler)
+    {
+        var keins = new Ziel { NpcIndex = -1, SpielerIndex = -1 };
         var n = k.Npcs[i];
         if (feindNpc != 0 && k.IndexVonId.TryGetValue(feindNpc, out int j) && !k.Tot[j] && j != i)
         {

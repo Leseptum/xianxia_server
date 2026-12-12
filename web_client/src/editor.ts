@@ -1523,7 +1523,7 @@ function npcDetailHtml(npc: NpcRow): string {
   else if (!e.erwachsen) fortpflanzung = "noch nicht erwachsen";
   else if (e.hungrig) fortpflanzung = "zu hungrig";
   else if (e.fortpflanzungInS > 0) fortpflanzung = `in ${formatDauer(e.fortpflanzungInS)}`;
-  else fortpflanzung = "bereit (braucht Partner in der Nähe)";
+  else fortpflanzung = "bereit (braucht ein ebenfalls bereites Gruppenmitglied am Bau)";
   html += zeile("Fortpflanzung", fortpflanzung);
   return html;
 }

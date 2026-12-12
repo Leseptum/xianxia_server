@@ -7,17 +7,17 @@ Ein 2D Multiplayer-RPG im Xianxia/Kultivierungs-Stil.
 - **Backend:** SpacetimeDB (C# Modul, `spacetimedb/`)
 - **Spielclient:** `client/` — Phaser 3 + TypeScript (Vite, offizielles `spacetimedb`-SDK), Ansicht von oben (Norden = oben, quadratische Kacheln), siehe `client/README.md`. Ein Godot-Client ist nicht (mehr) geplant.
 - **Testclient & Karteneditor:** `web_client/` — älterer TypeScript-Testclient (Top-Down, ohne Phaser) zum schnellen Ausprobieren der Reducer/Tabellen, plus der Karteneditor `web_client/editor.html`, siehe `web_client/README.md`.
-- **Welt:** 256×256 Tilemap, Perlin-Noise-generiert, 6 Biome
+- **Welt:** 256×256 Tilemap, prozedural generiert (fBm-Noise, Flüsse, Seen), 8 Biome
 
 ## Features
 
 - Multiplayer über SpacetimeDB — Positions-Updates laufen live über WebSocket-Subscriptions (offizielles SDK, kein Polling), im Spielclient mit Interpolation zwischen den Updates
 - Weltkarte von oben (Phaser-Tilemap, aufrechte Figuren nach Tiefe sortiert), Kamera folgt dem Spieler, Zoom per Mausrad
-- Prozedural generierte Welt: Biome (Wasser, Strand, Ebene, Wald, Berg, Schnee, Wüste, Sumpf) aus dem Generator, dazu pro Kachel ein Boden (Wasser, Sand, Gras, Waldboden, Fels, Schnee, Schlamm, Erde), der Begehbarkeit und Ressourcen bestimmt
-- Qi-Kultivierungssystem mit Durchbruch-Mechanik
+- Prozedural generierte Welt: Biome (Wasser, Strand, Ebene, Wald, Berg, Schnee, Wüste, Sumpf) aus dem Generator, dazu pro Kachel ein Boden (Wasser, Sand, Gras, Waldboden, Fels, Schnee, Schlamm, Erde sowie die Baue/Langhäuser der NPCs), der Begehbarkeit und Ressourcen bestimmt
+- Qi-Kultivierungssystem mit Sammelbegabung und Durchbruch-Mechanik (für Spieler und NPC-Menschen)
 - Login & Registrierung mit SHA256-Passwort-Hashing
-- NPCs (Hasen und Wölfe) bevölkern die Karte, bewegen sich per Server-Tick und sind angreifbar (HP-basiert, kein Respawn/Loot bisher)
-- Mehrere Karten parallel, Karteneditor (`web_client/editor.html`) für Biome/Ressourcen, NPCs und Spieler
+- NPC-Ökologie: Hasen, Wölfe und Menschen-Familien mit Hunger, Jagd, Bauen/Langhäusern und Fortpflanzung, per Server-Tick mit Zeitraffer; Menschen kultivieren, spenden Qi und erwachen mit einem Charakterzug. NPCs sind angreifbar und wehren sich (HP-basiert, kein Loot bisher)
+- Mehrere Karten parallel, Karteneditor (`web_client/editor.html`): neue Karten aus der Generator-Vorschau, Boden/Ressourcen malen, NPCs setzen und beobachten, Spieler verschieben, Simulation pausieren/beschleunigen
 
 ## Geplant
 

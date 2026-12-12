@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chebyshev, InterpolatedPosition, lerp } from "./interpolation";
+import { chebyshev, InterpolatedPosition, lerp, npcBewegungMs } from "./interpolation";
 
 describe("lerp", () => {
   it("returns the endpoints at t=0 and t=1 and the midpoint at t=0.5", () => {
@@ -92,5 +92,19 @@ describe("InterpolatedPosition", () => {
     p.snapTo(5, 5);
     expect(p.sample(50)).toEqual({ x: 5, y: 5 });
     expect(p.isMoving(50)).toBe(false);
+  });
+});
+
+describe("npcBewegungMs", () => {
+  it("bleibt bei Echtzeit (Faktor 1) und ohne Uhr bei der Grunddauer", () => {
+    expect(npcBewegungMs(1, 600)).toBe(600);
+    expect(npcBewegungMs(0, 600)).toBe(600);
+    expect(npcBewegungMs(Number.NaN, 600)).toBe(600);
+  });
+
+  it("gleitet mit Zeitraffer höchstens ein Tick-Intervall lang", () => {
+    expect(npcBewegungMs(5, 600)).toBe(200);
+    expect(npcBewegungMs(20, 600)).toBe(50);
+    expect(npcBewegungMs(2, 400)).toBe(400); // Intervall 500 ms > Grunddauer
   });
 });

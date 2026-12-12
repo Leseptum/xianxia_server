@@ -187,6 +187,18 @@ public static partial class Module
                 k.Aura[j] |= bits;
             }
         }
+
+        // Spaßmacher: die höhere Hungerschwelle gehört ins Profil, damit Handeln, Paarungsprüfung, Beuteteilen
+        // und Statistik dieselbe Schwelle sehen (vorher nur in NpcHandeln: der Mensch lief "satt" zum Langhaus,
+        // die Paarungsprüfung zählte ihn als hungrig). Erst nach der Schleife - die Aura-Bits sind dann vollständig.
+        if (k.Aura.Length == 0) return;
+        for (int j = 0; j < k.Aura.Length; j++)
+        {
+            if ((k.Aura[j] & AURA_SPASS) == 0) continue;
+            var p = ProfilVon(k, j);
+            p.HungrigNachS = (int)(p.HungrigNachS * SPASS_HUNGER_FAKTOR);
+            k.Profile[j] = p;
+        }
     }
 
     private static bool IstRebell(KartenZustand k, int i) => ZugVon(k, i, out var q) && Hat(Wirkung(q).TrenntSich, q);
@@ -239,7 +251,8 @@ public static partial class Module
     // Letzte Heilung pro Heiler (Modulspeicher; nach einem Publish darf er eben einmal früher heilen).
     private static readonly Dictionary<ulong, long> LETZTE_HEILUNG = new();
 
-    // Fürsorger, satt: sucht einen verletzten Menschen in Sichtweite (Familie zuerst, dann der schwerste Fall),
+    // Fürsorger, satt: sucht einen verletzten Menschen in Sichtweite (Familie zuerst, dann der schwerste Fall) -
+    // sich selbst eingeschlossen (gewollt, Nutzer 12.12.2026),
     // geht hin und heilt ihn aus HEIL_RADIUS mit eigenem Qi - HEILUNG_HP pro Stufe, höchstens alle HEIL_TAKT_S.
     private static bool Heilen(ReducerContext ctx, KartenZustand k, int i, bool hungrig, long jetzt)
     {

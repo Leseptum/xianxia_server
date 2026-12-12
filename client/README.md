@@ -43,12 +43,13 @@ Tests (reine Logik, ohne Phaser/Browser): `npm test`.
   und gleiche Meldungen wie im `web_client`, Passwort wird clientseitig per SHA-256 gehasht.
 - **Bewegung**: WASD oder Pfeiltasten, Feld für Feld. Die Tasten bewegen entlang der
   Gitterachsen wie im `web_client`: **W = oben (Norden), S = unten, A = links, D = rechts**.
-  Wasser und Berge
-  blockieren (client- und serverseitig).
+  Wasser und Fels
+  blockieren (client- und serverseitig, nach dem Boden der Kachel).
 - **Mausrad**: Zoom (0,3×–3×). Unter 0,6× werden Namensschilder ausgeblendet.
-- **Qi sammeln** / **Durchbruch** / **Angreifen**: Buttons unten rechts. Durchbruch wird aktiv,
-  sobald das Qi voll ist, Angreifen sobald ein NPC auf einem der 8 Nachbarfelder steht.
-  Ergebnis eines Durchbruchs wird kurz eingeblendet.
+- **Meditieren** / **Angreifen**: Buttons unten rechts. Meditieren sammelt Qi (Menge nach der eigenen
+  Begabung, im HUD angezeigt); ist das Qi voll, wagt der nächste Klick den Durchbruch, das Ergebnis
+  wird kurz eingeblendet. Angreifen ist aktiv, sobald ein NPC auf einem der 8 Nachbarfelder steht.
+- **Touch** (Handy/Tablet): Steuerkreuz unten links, zwei Finger auf der Welt zoomen.
 - **M** oder **Karte (M)**: Kartenübersicht (Norden oben, wie Welt und Karteneditor).
 - **Logout**: verwirft die Identity dieses Tabs und lädt neu (wie im `web_client`).
 
@@ -64,10 +65,8 @@ läuft weiter; beim Zurückwechseln stimmt der Zustand sofort wieder.
 ## Bekannte Einschränkungen (Phase 1)
 
 - Platzhalter-Grafik: Biome als programmatisch erzeugte Kacheln, Figuren als einfarbige Formen.
-- Keine Touch-Steuerung (der `web_client` hat ein D-Pad; im Phaser-Client noch nicht).
-- Neue Spieler starten auf (128,128) — bei Seed 42 Wasser, rundherum ebenfalls Wasser, man kann
-  sich dort nicht bewegen. Server-Bug in `Register`, nicht im Client; bis zu einem Fix den
-  Spieler im Karteneditor auf Land ziehen.
+- Löscht der Editor die Karte, auf der man gerade spielt, zieht der Server den Spieler auf die
+  Standardkarte um - der Client folgt dem nicht von selbst, erst ein Neuladen zeigt die neue Karte.
 - Kein automatischer Reconnect bei Verbindungsabbruch (wie `web_client`).
 
 Architektur und Konventionen: siehe `CLAUDE.md`, Abschnitt "Game client architecture".

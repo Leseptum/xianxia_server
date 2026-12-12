@@ -10,6 +10,7 @@ import type { Point } from "../logic/projection";
 import { PredictedPosition, type Direction } from "../logic/movement";
 import { nearestInRange } from "../logic/combat";
 import { meditationsSchritt } from "../logic/meditation";
+import { zwangsabmeldungsGrund } from "../logic/zwangsabmeldung";
 import { Emitter } from "./emitter";
 import { errorMessage } from "./errors";
 
@@ -26,6 +27,8 @@ export interface WorldSessionEvents {
   /** Vorhergesagte eigene Position hat sich geändert - eigener Schritt (false) oder Korrektur durch den Server (true). */
   localMoved: [Point, boolean];
   notice: [string, NoticeKind];
+  /** Der eigene Spieler ist nicht mehr auf dieser Karte (versetzt oder gelöscht) - abmelden, Grund für die Login-Maske. */
+  forcedLogout: [string];
 }
 
 /**
@@ -47,6 +50,7 @@ export class WorldSession {
   /** Qi/Stufe/Charakterzug der Menschen dieser Karte (NpcId -> Zeile), serverseitig gefiltert. */
   readonly kultivierung = new Map<bigint, KultivierungRow>();
   private readonly local: PredictedPosition;
+  private abgemeldet = false;
 
   constructor(
     private readonly conn: DbConnection,
@@ -76,6 +80,11 @@ export class WorldSession {
   /** Vorhergesagte eigene Kachel (was der Client zeigt und wovon der nächste Schritt ausgeht). */
   get localPosition(): Point {
     return { x: this.local.x, y: this.local.y };
+  }
+
+  /** NpcTicks pro echter Sekunde (SimUhr.Faktor) - bestimmt, wie schnell NPC-Schritte gleiten. */
+  get zeitraffer(): number {
+    return this.conn.db.simUhr.Id.find(0)?.faktor ?? 1;
   }
 
   /** Gleiche Regel wie IstBegehbar im Server: Boden weder Wasser noch Fels. */
@@ -171,6 +180,7 @@ export class WorldSession {
   // ---- Eingehende Row-Diffs (von GameClient weitergeleitet) ----
 
   applyPlayer(row: PlayerRow): void {
+    if (row.playerId === this.localPlayerId && this.zwangsabmeldungPruefen(row)) return;
     if (row.mapId !== this.mapId) {
       this.removePlayer(row.playerId);
       return;
@@ -193,6 +203,19 @@ export class WorldSession {
 
   removePlayer(playerId: bigint): void {
     if (this.players.delete(playerId)) this.events.emit("playerRemoved", playerId);
+    // Eigene Zeile gelöscht (Editor "Spieler löschen"). Für den eigenen Spieler kommt removePlayer nur aus dem
+    // Delete-Callback - einen Kartenwechsel fängt applyPlayer vorher ab.
+    if (playerId === this.localPlayerId) this.zwangsabmeldungPruefen(null);
+  }
+
+  /** Erzwungener Logout, sobald die eigene Zeile die Karte verlässt oder verschwindet (zwangsabmeldungsGrund), nur einmal. */
+  private zwangsabmeldungPruefen(eigeneZeile: PlayerRow | null): boolean {
+    if (this.abgemeldet) return true;
+    const grund = zwangsabmeldungsGrund(this.mapId, eigeneZeile);
+    if (!grund) return false;
+    this.abgemeldet = true;
+    this.events.emit("forcedLogout", grund);
+    return true;
   }
 
   applyNpc(row: NpcRow): void {

@@ -20,6 +20,7 @@ Technische Details stehen in `CLAUDE.md`, die Versuchsprotokolle in `../versuche
 | 10.12. | Menschen zurück, erstmal nur als Familien mit Langhaus (2×1 auf Gras, über das Bau-System) – noch keine Sippen, Siedlungen oder Handel |
 | 12.12. | Charakterzüge: Stufe-1-Wirkungen der 12 Archetypen (`CHARAKTERZUEGE.md`), Stufen-Balance (+100 % Leben pro Stufe; Qi-Bedarf bleibt ×1,5) |
 | 11.12. | Kultivierung der Menschen: 1:100 Qi-begabt, Meditieren, gezielte Qi-Spenden, Durchbruch, Erwachen auf Stufe 1 mit Charakterzug (12 Archetypen); Sammelbegabung auch für Spieler |
+| 12.12. | Code-Durchsicht: Relogin-Test repariert, 0-Zeile im Verlauf beim Aussterben, Narren-Aura im Profil, Einblick mit Zug-Profil, Spieler löschen löst alle Sitzungen, NPC-Interpolation nach Zeitraffer; kämpfende Gruppen rücken zusammen; erzwungener Logout im Phaser-Client, wenn die eigene Karte gelöscht oder der Spieler gelöscht wird |
 
 ### Was das Spiel heute kann
 
@@ -137,8 +138,8 @@ Spieler-Kernschleife sein – und die Welt liefert die Rohstoffe dafür (Kräute
 - [ ] Künftige Langzeit-Versuche auf einem Wegwerf-Server mit eigenem `--data-dir` fahren
 - [ ] Letzten Commit pushen, `feature/npc-oekologie` per PR nach `main` bringen (Phaser-Client, Spawn-Fix und Ökologie sind dort noch nicht drin)
 - [x] `Durchbruch` auf `ctx.Rng` umstellen (11.12.2026)
-- [ ] `client/README.md` aktualisieren (Spawn-im-Wasser-Bug steht noch als offen drin)
-- [ ] README „Features/Geplant“ an den echten Stand anpassen
+- [x] `client/README.md` aktualisieren (Spawn-im-Wasser-Bug steht noch als offen drin) (12.12.2026)
+- [x] README „Features“ an den echten Stand anpassen (12.12.2026; „Geplant“ unverändert)
 - [ ] Alte Worktree `.claude/worktrees/fix-spawn-water` und Branch `fix/spawn-in-water` aufräumen
 
 ### Phase 1 – Ökologie abschließen
@@ -159,6 +160,12 @@ Spieler-Kernschleife sein – und die Welt liefert die Rohstoffe dafür (Kräute
 - [ ] Qi-Sammeln an den Ort binden (Biom, Qi-Adern, Ruheplätze) statt eines Knopfs ohne Kontext; Meditation mit Dauer
 - [ ] Durchbruch vorbereiten können (Pillen, Ort, Ruf) statt reinem Würfeln; Fehlschlag mit spürbarer Folge
 
+**Nahrungssystem** (Oberpunkt, Nutzer 12.12.2026) – wer wovon satt wird, einheitlich regeln
+- [ ] **Zurückgestellt (12.12.2026): Satt durch Verteidigungs-Kills.** Tötet ein NPC einen Spieler im Alarm, wird er satt
+  (`NpcGreiftSpielerAn`: jeder Jäger mit `BeuteMaske != 0`, auch Wölfe und Menschen, die Spieler nie jagen); tötet er einen
+  NPC zur Verteidigung, nicht (`NpcGreiftNpcAn`: nur Beute laut `BeuteMaske`). Vorschlag: nur satt, wenn die Art Spieler
+  jagt (`GreiftSpielerAn`) – beim Ausbau des Nahrungssystems mit entscheiden.
+
 **Gegenstände & Inventar**
 - [ ] Inventar-Tabelle (Spieler × Gegenstand × Menge)
 - [ ] Kräuter sammeln (nimmt sie aus der Welt → wirkt auf die Ökologie)
@@ -170,6 +177,9 @@ Spieler-Kernschleife sein – und die Welt liefert die Rohstoffe dafür (Kräute
 **Kampf**
 - [ ] Spieler-Schaden skaliert mit Stufe; Techniken/Fähigkeiten (mind. 2–3)
 - [ ] Rückmeldung im Client: Treffer-Zahlen, NPC-HP-Balken, Abklingzeiten
+- [ ] **Respawn-System überarbeiten (zurückgestellt, Nutzer 12.12.2026).** Beobachtet: ein besiegter Spieler erscheint am
+  festen `SpawnPunkt` wieder – steht der Angreifer dort (Rudel am Spawn), ist dessen Alarm (15 s) noch aktiv und der
+  Spieler stirbt gleich erneut (`test_npc_kampf.mjs`: `tode=2`). Der Respawn setzt keinen Alarm zurück und hat keinen Schutz.
 
 **Sippen als Spielpartner** (Sippen sind seit 07.12.2026 entfernt – müssten neu gebaut werden)
 - [ ] Handel (braucht Inventar): Kräuter/Felle gegen Nahrung/Gegenstände
@@ -188,7 +198,7 @@ Spieler-Kernschleife sein – und die Welt liefert die Rohstoffe dafür (Kräute
 - [ ] Echte Grafik statt Farbflächen (Kacheln, Figuren, Gebäude)
 - [ ] Automatischer Reconnect bei Verbindungsabbruch
 - [ ] Offline-Spieler nicht mehr zeichnen
-- [ ] Touch-Steuerung (D-Pad wie im `web_client`)
+- [x] Touch-Steuerung (D-Pad wie im `web_client`, 07.12.2026)
 - [ ] Ein Konto in zwei Tabs: Online-Status korrekt halten
 
 ### Phase 5 – Weg zu 1.0

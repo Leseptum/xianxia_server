@@ -5,7 +5,7 @@ import type { GameClient } from "../net/GameClient";
 import type { WorldSession } from "../net/WorldSession";
 import { directionFromKeys } from "../logic/movement";
 import { pinchZoom, startZoom, TouchSteuerung } from "../logic/touch";
-import { chebyshev } from "../logic/interpolation";
+import { chebyshev, npcBewegungMs } from "../logic/interpolation";
 import { mapBounds, tileToWorld, type TileMetrics, type Point } from "../logic/projection";
 import { NPC_ART_MENSCH, NPC_ART_NAMES, NPC_FARBEN, menschTitel } from "../npc";
 import { createGround, type Ground } from "../view/ground";
@@ -32,7 +32,7 @@ const npcStyle = (art: number): EntityStyle => ({
 type HeldKeys = Record<"up" | "down" | "left" | "right", Phaser.Input.Keyboard.Key[]>;
 
 /**
- * Spielwelt: Tilemap der Karte in Schrägansicht (nicht gedreht, Norden = oben), Spieler + NPCs live aus der WorldSession
+ * Spielwelt: Tilemap der Karte von oben (nicht gedreht, Norden = oben, quadratische Kacheln), Spieler + NPCs live aus der WorldSession
  * (interpoliert), eigene Bewegung per WASD/Pfeiltasten oder Steuerkreuz (HudScene), Kamera folgt, Mausrad bzw.
  * zwei Finger zoomen.
  * Startet die HudScene parallel als eigene Szene (eigene, ungezoomte Kamera).
@@ -81,6 +81,7 @@ export class WorldScene extends Phaser.Scene {
       ev.on("npcRemoved", (id) => this.removeView(this.npcViews, id)),
       ev.on("tileChanged", (x, y) => this.ground.refreshTile(x, y)),
       ev.on("localMoved", (pos, correction) => this.moveLocalView(pos, correction)),
+      ev.on("forcedLogout", (grund) => this.client.forceLogout(grund)),
     ];
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => unsubscribe.forEach((off) => off()));
 
@@ -143,7 +144,7 @@ export class WorldScene extends Phaser.Scene {
       view = new EntityView(this, METRICS, row.posX, row.posY, npcStyle(row.art), "");
       this.npcViews.set(row.npcId, view);
     } else {
-      view.moveTo(row.posX, row.posY, now, CONFIG.NPC_MOVE_MS, CONFIG.SNAP_DISTANCE);
+      view.moveTo(row.posX, row.posY, now, npcBewegungMs(this.session.zeitraffer, CONFIG.NPC_MOVE_MS), CONFIG.SNAP_DISTANCE);
     }
     if (row.art === NPC_ART_MENSCH) {
       const k = this.session.kultivierung.get(row.npcId);

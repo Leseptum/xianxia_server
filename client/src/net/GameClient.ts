@@ -105,6 +105,22 @@ export class GameClient {
     location.reload();
   }
 
+  /**
+   * Erzwungener Logout (WorldSession meldet forcedLogout: Spieler versetzt oder gelöscht): wie logout(), der
+   * Grund überlebt das Neuladen in sessionStorage und erscheint in der Login-Maske (abmeldeGrundHolen).
+   */
+  forceLogout(grund: string): void {
+    sessionStorage.setItem(ABMELDE_GRUND_KEY, grund);
+    this.logout();
+  }
+
+  /** Grund des letzten erzwungenen Logouts dieses Tabs, einmalig (wird beim Lesen entfernt). */
+  abmeldeGrundHolen(): string | null {
+    const grund = sessionStorage.getItem(ABMELDE_GRUND_KEY);
+    sessionStorage.removeItem(ABMELDE_GRUND_KEY);
+    return grund;
+  }
+
   private findPlayerByName(name: string): PlayerRow | undefined {
     for (const row of this.conn().db.player.iter()) {
       if (row.name === name) return row;
@@ -139,7 +155,9 @@ export class GameClient {
   }
 }
 
-/** NPCs der eigenen Karte und die Kultivierung ihrer Menschen (serverseitig gefiltert). */
+const ABMELDE_GRUND_KEY = "xianxia_abmeldegrund";
+
+/** NPCs der eigenen Karte und die Kultivierung ihrer Menschen (serverseitig gefiltert), dazu die Spieluhr (Zeitraffer). */
 function subscribeMap(conn: DbConnection, mapId: number): Promise<void> {
   return new Promise((resolve, reject) => {
     conn
@@ -149,6 +167,7 @@ function subscribeMap(conn: DbConnection, mapId: number): Promise<void> {
       .subscribe([
         tables.npc.where((row) => row.mapId.eq(mapId)),
         tables.kultivierung.where((row) => row.mapId.eq(mapId)),
+        tables.simUhr,
       ]);
   });
 }

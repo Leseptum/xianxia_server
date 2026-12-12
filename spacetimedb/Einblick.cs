@@ -31,6 +31,7 @@ public static partial class Module
         Meditieren       = 14, // sammelfähiger Mensch, satt und untätig: sammelt Qi (Kultivierung.cs)
         QiSpenden        = 15, // geht zu einem Menschen ohne Sammelfähigkeit und spendet ihm Qi
         Heilen           = 16, // Fürsorger heilt einen verletzten Menschen mit Qi (Charakterzuege.cs)
+        KampfSammeln     = 17, // Gruppe kämpft, Feind außer Reichweite: rückt zur Gruppenmitte auf (KampfSammeln)
     }
 
     private enum Ausdauer : byte
@@ -141,7 +142,7 @@ public static partial class Module
     }
 
     // Minute (seit Epoche) der letzten Verlaufszeile pro Karte. Früher `Sekunde % 60 < 5`: der
-    // Der frühere OekoTick lief nicht exakt alle 5 s, so fiel ab und zu keiner oder ein zweiter Tick in das
+    // frühere OekoTick lief nicht exakt alle 5 s, so fiel ab und zu keiner oder ein zweiter Tick in das
     // Fenster (Lücken, doppelte Zeilen). Nach einem Publish wird die erste angebrochene Minute
     // nicht geschrieben, weil ihre Zähler unvollständig sind.
     private static readonly Dictionary<uint, long> LETZTE_VERLAUFSMINUTE = new();
@@ -157,6 +158,18 @@ public static partial class Module
         if (minute == letzte) return false;
         LETZTE_VERLAUFSMINUTE[mapId] = minute;
         return true;
+    }
+
+    // Karte ohne NPCs (KarteTicken lädt nichts): hatte sie seit dem Publish Verlaufszeilen, zur nächsten
+    // Minutengrenze genau eine Zeile mit Bestand 0 schreiben - mit den Toden seit der letzten Zeile. Sonst endete
+    // der Verlauf beim letzten Bestand > 0, und das Aussterben der letzten Art (typisch: die Wölfe nach den
+    // Hasen) tauchte weder im Editor noch in scripts/oeko_log.py auf. Danach ruht der Verlauf, bis wieder
+    // NPCs da sind (deren erste angebrochene Minute wird wie nach einem Publish übersprungen).
+    private static void LetzteVerlaufszeileLeer(ReducerContext ctx, uint mapId, long jetzt)
+    {
+        if (!LETZTE_VERLAUFSMINUTE.ContainsKey(mapId) || !NeueVerlaufsMinute(mapId, jetzt)) return;
+        VerlaufSchreiben(ctx, new KartenZustand { MapId = mapId }, jetzt);
+        LETZTE_VERLAUFSMINUTE.Remove(mapId);
     }
 
     private static void Zaehlen(int[] zaehler, byte art)
@@ -210,7 +223,7 @@ public static partial class Module
     // Zeile "Verhalten Karte N" neben "Oeko Karte N" erklärt, WARUM sich ein Bestand ändert
     // (z. B. hungrige Jäger, die nichts tun, oder Jagden ohne Annäherung). Nur Modulspeicher,
     // wie OekoZaehler. Auswertung über die Zeit: scripts/oeko_log.py.
-    private const int AKTIONEN = 17; // Anzahl Werte in Aktion
+    private const int AKTIONEN = 18; // Anzahl Werte in Aktion
 
     private sealed class VerhaltenZaehler
     {
@@ -257,6 +270,7 @@ public static partial class Module
     {
         "?", "nichts", "wandert", "verteidigt", "alarmflucht", "flucht", "jagd", "frisst", "futtersuche",
         "streifzug", "zusammenhalt", "rudeljagd", "zumbau", "bausuche", "meditiert", "spendet", "heilt",
+        "kampfsammeln",
     };
 
     // Am Ende von KarteTicken (NPC-Teil), einmal pro Tick und Karte.
@@ -354,7 +368,8 @@ public static partial class Module
         {
             if (!k.IndexVonId.TryGetValue(e.NpcId, out int i) || k.Tot[i]) continue;
             int gruppe = k.Zustand[i].GruppeId != 0 && k.Gruppen.TryGetValue(k.Zustand[i].GruppeId, out var g) ? g.Anzahl : 0;
-            var neu = EinblickBerechnen(e.Beobachter, k.Npcs[i], k.Zustand[i], jetzt, (Aktion)k.Aktionen[i],
+            // ProfilVon statt Artprofil: Charakterzüge und Auren verschieben Hunger- und Fortpflanzungszeiten.
+            var neu = EinblickBerechnen(e.Beobachter, k.Npcs[i], k.Zustand[i], ProfilVon(k, i), jetzt, (Aktion)k.Aktionen[i],
                 k.AktZielGesetzt[i], k.AktZielX[i], k.AktZielY[i], gruppe);
             ctx.Db.NpcEinblick.Beobachter.Update(neu);
         }
@@ -373,11 +388,9 @@ public static partial class Module
         return Ausdauer.Erschoepft;
     }
 
-    private static NpcEinblick EinblickBerechnen(Identity beobachter, in Npc npc, in NpcZustand z, long jetzt,
-        Aktion aktion, bool hatZiel, short zielX, short zielY, int gruppenGroesse)
+    private static NpcEinblick EinblickBerechnen(Identity beobachter, in Npc npc, in NpcZustand z, in NpcVerhalten p,
+        long jetzt, Aktion aktion, bool hatZiel, short zielX, short zielY, int gruppenGroesse)
     {
-        var p = NPC_VERHALTEN[npc.Art];
-
         var ausdauer = AusdauerJetzt(p, z, jetzt, out long ausdauerRestUs);
 
         long reproRestUs = z.LetzteFortpflanzungUs + p.ReproCooldownS * US_PRO_S - jetzt;
@@ -425,8 +438,9 @@ public static partial class Module
             return;
         }
 
-        var zeile = EinblickBerechnen(ctx.Sender, npc.Value, zustand.Value, KartenJetzt(ctx, npc.Value.MapId),
-            Aktion.Unbekannt, false, 0, 0, 0);
+        // Außerhalb des Ticks gibt es kein Profil pro NPC - Artprofil, der nächste NpcTick schreibt die angepassten Werte.
+        var zeile = EinblickBerechnen(ctx.Sender, npc.Value, zustand.Value, NPC_VERHALTEN[npc.Value.Art],
+            KartenJetzt(ctx, npc.Value.MapId), Aktion.Unbekannt, false, 0, 0, 0);
         if (ctx.Db.NpcEinblick.Beobachter.Find(ctx.Sender) != null) ctx.Db.NpcEinblick.Beobachter.Update(zeile);
         else ctx.Db.NpcEinblick.Insert(zeile);
     }

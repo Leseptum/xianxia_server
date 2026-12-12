@@ -53,6 +53,7 @@ const PlayerRow = t.row({
   hpMaximum: t.u16().name("hp_maximum"),
   tode: t.u32(),
   online: t.bool(),
+  begabung: t.u8(),
 });
 const LoginAttemptRow = t.row({
   playerId: t.u64().primaryKey().name("player_id"),
@@ -188,9 +189,12 @@ if (!rowA) {
 }
 ok(`registered, playerId=${rowA.playerId}, qi=${rowA.qi}`);
 
+// Menge pro qi_sammeln wie QiSammeln in Lib.cs: max(1, round(QI_PRO_SAMMELN 10 · Begabung/50)) auf Stufe 0.
+// Begabung/5 hat nie einen Rest von genau 0,5, also rundet JS wie C# (Math.Round, ToEven).
+const menge = BigInt(Math.max(1, Math.round((10 * rowA.begabung) / 50)));
 await connA.reducers.qiSammeln({});
 rowA = findPlayer(connA, name);
-assertEqual(rowA.qi, 10n, "qi_sammeln on the registering connection increments qi");
+assertEqual(rowA.qi, menge, `qi_sammeln on the registering connection increments qi by ${menge} (begabung ${rowA.begabung})`);
 
 console.log(`\n=== 2. Connection B (fresh identity) logs in as '${name}' - the relogin ===`);
 const connB = await openConnection();
@@ -204,13 +208,13 @@ const attempt = findLoginAttempt(connB, rowB.playerId);
 if (attempt?.success) ok("login_attempt.success is true for connection B");
 else bad(`login_attempt.success expected true, got ${attempt?.success}`);
 assertEqual(rowB.playerId, rowA.playerId, "connection B sees the same playerId as A");
-assertEqual(rowB.qi, 10n, "connection B sees A's qi=10 (state is shared, only the acting identity differs)");
+assertEqual(rowB.qi, menge, `connection B sees A's qi=${menge} (state is shared, only the acting identity differs)`);
 
 console.log("\n=== 3. Connection B acts on the account it just logged into (the actual bug) ===");
 await connB.reducers.qiSammeln({});
 await new Promise((r) => setTimeout(r, 200));
 let rowB2 = findPlayer(connB, name);
-assertEqual(rowB2.qi, 20n, "qi_sammeln on connection B (post-relogin) actually increments qi");
+assertEqual(rowB2.qi, 2n * menge, "qi_sammeln on connection B (post-relogin) actually increments qi");
 
 const spawnX = Math.floor(rowB2.posX);
 const spawnY = Math.floor(rowB2.posY);

@@ -48,12 +48,14 @@ export class LoginScene extends Phaser.Scene {
     this.button("register").addEventListener("click", () => void this.handleAuth((n, p) => this.client.register(n, p)));
     this.button("logout").addEventListener("click", () => this.client.logout());
 
+    // Nach einem erzwungenen Logout (Karte gelöscht, Spieler gelöscht) steht der Grund über dem Formular.
+    const abmeldeGrund = this.client.abmeldeGrundHolen();
     this.setBusy(true);
     this.setStatus("Verbinde mit Server...", false);
     this.client.start().then(
       () => {
         this.setBusy(false);
-        this.setStatus("", false);
+        this.setStatus(abmeldeGrund ?? "", abmeldeGrund !== null);
         this.field("name").focus();
       },
       // Bleibt "busy": ohne Verbindung ist weder Login noch Registrierung möglich.

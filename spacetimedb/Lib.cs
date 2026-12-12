@@ -327,7 +327,12 @@ public static partial class Module
             Begabung  = BegabungWuerfeln(ctx),
         });
         ctx.Db.Credential.Insert(new Credential { PlayerId = playerId, PasswordHash = passwordHash });
-        ctx.Db.PlayerSession.Insert(new PlayerSession { Identity = ctx.Sender, PlayerId = playerId });
+        // Eine Bindung kann schon existieren und auf ein gelöschtes Konto zeigen (Altbestand vor dem
+        // SpielerLoeschen-Fix) - dann überschreiben statt einfügen.
+        if (ctx.Db.PlayerSession.Identity.Find(ctx.Sender) != null)
+            ctx.Db.PlayerSession.Identity.Update(new PlayerSession { Identity = ctx.Sender, PlayerId = playerId });
+        else
+            ctx.Db.PlayerSession.Insert(new PlayerSession { Identity = ctx.Sender, PlayerId = playerId });
         Log.Info($"Neuer Kultivator: {name}");
     }
 
@@ -719,11 +724,13 @@ public static partial class Module
         if (!EditorAuthorized(ctx)) return;
         ctx.Db.Player.PlayerId.Delete(playerId);
         ctx.Db.Credential.PlayerId.Delete(playerId);
+        ctx.Db.LoginAttempt.PlayerId.Delete(playerId);
+        // Alle Bindungen lösen: nach Relogins aus mehreren Tabs hängen mehrere Identities an demselben Konto.
+        // Eine übrig gebliebene ließ Register aus diesem Tab später scheitern (PlayerSession-Insert mit
+        // schon vorhandener Identity).
+        var sessions = new List<Identity>();
         foreach (var session in ctx.Db.PlayerSession.Iter())
-        {
-            if (session.PlayerId != playerId) continue;
-            ctx.Db.PlayerSession.Identity.Delete(session.Identity);
-            break;
-        }
+            if (session.PlayerId == playerId) sessions.Add(session.Identity);
+        foreach (var identity in sessions) ctx.Db.PlayerSession.Identity.Delete(identity);
     }
 }

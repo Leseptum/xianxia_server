@@ -41,8 +41,9 @@ export const CONFIG = {
 
   // Interpolation zwischen Positionsupdates (src/logic/interpolation.ts).
   // Spieler laufen im STEP_INTERVAL_MS-Takt -> gleiche Dauer ergibt eine durchgehende
-  // Laufbewegung. NPCs ziehen jede Sekunde (NPC_TICK_INTERVALL in spacetimedb/Npcs.cs) ein
-  // Feld weiter, beim Sprint (Jagd/Flucht) zwei - bleibt unter SNAP_DISTANCE.
+  // Laufbewegung. NPCs ziehen pro NpcTick ein Feld weiter, beim Sprint bis zu drei (SprintSchritte in
+  // spacetimedb/Npcs.cs, bleibt <= SNAP_DISTANCE). NPC_MOVE_MS gilt bei Echtzeit; mit Zeitraffer gleiten
+  // Schritte höchstens ein Tick-Intervall lang (npcBewegungMs in src/logic/interpolation.ts).
   PLAYER_MOVE_MS: 150,
   NPC_MOVE_MS: 600,
   // Ab dieser Sprungweite (Tschebyschew, in Kacheln) wird nicht mehr gelaufen, sondern

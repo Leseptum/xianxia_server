@@ -59,9 +59,9 @@ http://localhost:8081/?server=wss://maincloud.spacetimedb.com&db=xianxia
 
 - **Login-Screen**: Name/Passwort eingeben, "Registrieren" oder "Login".
 - **Bewegung**: WASD oder Pfeiltasten.
-- **Qi sammeln**: Button unten rechts (+10 Qi).
+- **Qi sammeln**: Button unten rechts (+10 Qi bei Begabung 50, skaliert mit Begabung und Stufe).
 - **Durchbruch**: aktiv sobald Qi voll ist.
-- **Angreifen**: aktiv sobald ein NPC (Tier/Mensch/Fabelwesen) auf einem der 8 Nachbarfelder
+- **Angreifen**: aktiv sobald ein NPC (Hase/Wolf/Mensch) auf einem der 8 Nachbarfelder
   steht. Jeder Klick zieht dem NPC feste 15 HP ab; bei 0 HP verschwindet er dauerhaft (kein
   Respawn, keine Belohnung in dieser Version).
 - **M**: wechselt zwischen normaler Ansicht (Kamera folgt Spieler) und
@@ -69,7 +69,7 @@ http://localhost:8081/?server=wss://maincloud.spacetimedb.com&db=xianxia
 - **Logout**: verwirft die Identity dieses Tabs und lädt neu — danach kann
   sich derselbe Tab als anderer Spieler registrieren/einloggen.
 
-Wasser- und Berg-Kacheln sind nicht begehbar (client- und serverseitig
+Kacheln mit Boden Wasser oder Fels sind nicht begehbar (client- und serverseitig
 durchgesetzt, siehe unten) — ein Schritt Richtung einer solchen Kachel wird
 einfach nicht ausgeführt, der Spieler bleibt auf dem aktuellen Feld stehen.
 
@@ -101,26 +101,31 @@ gleichzeitig testen" unten für das Identity-pro-Tab-Prinzip).
 
 Nach dem Freischalten lädt der Editor die erste Karte. Rechts oben im
 Panel: **Karten-Auswahl** — mehrere Karten können gleichzeitig existieren
-(siehe "Mehrere Karten" unten); "Neue Karte erstellen" legt mit Name/Seed/
-Wasseranteil/Skala eine komplett neue Welt an (dauert einige Sekunden, der
-Button zeigt währenddessen einen Status-Text), "Als Standard setzen" legt
-fest, auf welcher Karte neue `Register`-Aufrufe landen.
+(siehe "Mehrere Karten" unten); "Neue Karte (Vorschau)" erzeugt eine Welt im
+Browser (Seed + Regler, Ansichten Biome/Kräuter/Holz/Erz), "Speichern" schickt
+genau die gezeigten Kacheln an den Server, "Karte löschen" entfernt eine
+Karte samt NPCs (nicht die Standardkarte), "Als Standard setzen" legt fest,
+auf welcher Karte neue `Register`-Aufrufe landen. Im Panel "Simulation":
+Zeitraffer, Pause für alle Karten oder nur die gewählte. Neue Karten starten
+ohne NPCs.
 
-Drei Werkzeug-Reiter:
-- **Terrain**: Biom-Pinsel (anklicken zum Auswählen) plus Ressourcenwerte
-  (Kräuter, Spirit Stones, Holz, Erz) — Klicken/Ziehen auf der Karte malt die
-  gewählte Kombination auf jede berührte Kachel, gespeichert über den
-  `edit_tile`-Reducer.
-- **NPC**: Art-Palette (Tier/Mensch/Fabelwesen-Unterarten) — Klick auf eine
-  leere Kachel platziert einen neuen NPC, Klick auf einen bestehenden wählt
+Werkzeug-Reiter:
+- **Info** (Standard): Details zur Auswahl (NPC samt Live-Verhalten,
+  Kultivierung und Bau, Spieler), Bestand und Verlauf pro Art, Artprofile.
+- **Terrain**: Boden-Pinsel (das Biom bleibt, wie es generiert wurde) plus
+  Ressourcenwerte (Kräuter, Spirit Stones, Holz, Erz) — Klicken/Ziehen auf
+  der Karte malt die gewählte Kombination auf jede berührte Kachel,
+  gespeichert über den `edit_tile`-Reducer.
+- **NPC**: Art-Palette (Hase, Wolf, Mensch) mit "Anzahl" (ab 2 als Gruppe) —
+  Klick auf eine Kachel platziert NPCs, Klick auf einen bestehenden wählt
   ihn aus (danach Ziehen zum Verschieben), "NPC löschen" entfernt den
   ausgewählten dauerhaft.
 - **Spieler**: Klick auf einen Spieler-Punkt wählt ihn aus (danach Ziehen
-  zum Verschieben, ohne die Wasser/Berg-Kollisionsprüfung des normalen
-  Spiels), "Spieler löschen" entfernt Account + Zugangsdaten vollständig.
+  zum Verschieben, ohne die Kollisionsprüfung des normalen Spiels),
+  "Spieler löschen" entfernt Account + Zugangsdaten vollständig.
 
-Mausrad (oder die +/−-Buttons oben rechts über der Karte) zoomt rein/raus.
-Hover über einer Kachel zeigt Biom-Name, Ressourcenwerte und — falls
+Mausrad zoomt um den Mauszeiger, rechte Maustaste verschiebt die Karte.
+Hover über einer Kachel zeigt Boden, Biom, Ressourcenwerte und — falls
 vorhanden — NPC-/Spieler-Info an, unabhängig vom aktiven Werkzeug.
 
 Alle Änderungen (Terrain, NPC, Spieler) sind serverseitig nur für
@@ -153,7 +158,7 @@ Ein Reload behält die Identity des Tabs, Schließen des Tabs verwirft sie.
 - Bewegung ist Feld-für-Feld (ein Tile pro Tastendruck, 4 Richtungen, kein
   Diagonalschritt), kein freies/analoges Laufen.
 - Ressourcen pro Tile (`kraeuter_menge`, `spirit_stones`, `holz`, `erz`) werden
-  im Hauptclient geladen, aber nicht gerendert — nur das Biom bestimmt die
+  im Hauptclient geladen, aber nicht gerendert — nur der Boden bestimmt die
   Kachelfarbe. Im Karteneditor sind sie einsehbar/editierbar.
 - **Ein Spieler pro Identity**: `Register` (`Lib.cs`) legt pro Identity nur
   einmal einen Spieler an — ein zweiter `Registrieren`-Versuch mit derselben

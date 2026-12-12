@@ -22,6 +22,7 @@ export const AKTION_NAMEN = [
   "meditiert (sammelt Qi)",
   "spendet Qi",
   "heilt einen Verletzten",
+  "rückt zur kämpfenden Gruppe auf",
 ];
 
 /** Eine Wirkung eines Charakterzugs: gilt ab dieser Kultivierungsstufe. */

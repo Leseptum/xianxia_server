@@ -10,8 +10,19 @@ export function chebyshev(a: Point, b: Point): number {
 }
 
 /**
+ * Dauer, über die ein NPC-Schritt gleitet. Der NpcTick läuft Zeitraffer-mal pro Sekunde (SimUhr.Faktor,
+ * Timer-Intervall 1 s / Faktor plus Tickdauer) - gleitet ein Schritt länger, als bis zum nächsten Tick
+ * vergeht, hängt die Figur hinterher und springt ab snapDistance (Sprint). Daher höchstens ein Intervall;
+ * basisMs bleibt die Obergrenze für Echtzeit (Faktor 1).
+ */
+export function npcBewegungMs(zeitraffer: number, basisMs: number): number {
+  if (!(zeitraffer > 1)) return basisMs;
+  return Math.min(basisMs, Math.round(1000 / zeitraffer));
+}
+
+/**
  * Glättet diskrete Positionsupdates (der Server liefert ganze Kacheln: Spieler im
- * STEP_INTERVAL_MS-Takt, NPCs alle 3 s) zu einer kontinuierlichen Bewegung im Gitterraum.
+ * STEP_INTERVAL_MS-Takt, NPCs einmal pro NpcTick) zu einer kontinuierlichen Bewegung im Gitterraum.
  *
  * Jedes neue Ziel wird ab der AKTUELL GEZEIGTEN Position linear über `durationMs` angelaufen -
  * kommt ein Update an, bevor das vorige Ziel erreicht ist, gibt es also keinen Sprung, sondern
