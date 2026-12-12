@@ -816,10 +816,21 @@ public static partial class Module
         public HashSet<ulong> QiNeu = new(); // Bestand ohne Zeile, beim Laden nachgerüstet
         // Charakterzüge (Charakterzuege.cs): Profil pro erwachtem Menschen (NpcIndex -> Profil, ProfilVon),
         // Aura-Bits pro NPC und "Tiere vertrauen ihm" - leer, solange es keine gibt.
-        public Dictionary<int, NpcVerhalten> Profile = new();
+        // Profile/HatProfil: Array statt Dictionary, ProfilVon gibt eine Referenz zurück (keine Kopie pro Abfrage).
+        public NpcVerhalten[] Profile = Array.Empty<NpcVerhalten>();
+        public bool[]       HatProfil = Array.Empty<bool>();
+        public byte[]       Zug = Array.Empty<byte>(); // Charakterzug erwachter Menschen (ProfilVon -> MENSCH_ZUG_PROFIL)
         public ushort[]     Aura = Array.Empty<ushort>();
         public bool[]       Vertraut = Array.Empty<bool>();
         public byte[]       Steine = Array.Empty<byte>(); // Spirit Stones pro Kachel (SteineKarte, Cache)
+        // Fähigkeits-Bits erwachter Menschen (FAEHIG_*, ZuegeAnwenden) - die Zweige fragen ein Array statt
+        // jedes Mal Kultivierungszeile und Zugwirkung nachzuschlagen. Leer, solange niemand erwacht ist.
+        public ushort[]     Faehig = Array.Empty<ushort>();
+        // Pro Tick vorberechnet (KultivierungLaden), damit nicht jeder Mensch seine Umgebung absucht:
+        public List<int>    Empfaenger = new();  // Menschen, die Qi empfangen können (Spendensuche)
+        public List<int>    Angegriffen = new(); // Menschen mit aktivem Alarm (HeldenAlarm); NpcGreiftNpcAn ergänzt
+        public long         Jetzt;               // Spielzeit dieses Ticks
+        public ulong        Tick;                // Tick-Nummer (Meditationsblöcke)
     }
 
     // Pro Tick aus den Mitgliedern berechnet: Mittelpunkt (Zusammenhalt) und Alarm (Verteidigung).
@@ -834,7 +845,7 @@ public static partial class Module
         public int MitteY => (int)(SummeY / Anzahl);
     }
 
-    private static KartenZustand? KarteLaden(ReducerContext ctx, uint mapId, long jetzt)
+    private static KartenZustand? KarteLaden(ReducerContext ctx, uint mapId, long jetzt, ulong tick)
     {
         var npcs = new List<Npc>(ctx.Db.Npc.MapId.Filter(mapId));
         if (npcs.Count == 0) return null;
@@ -863,6 +874,8 @@ public static partial class Module
             AktZielY         = new short[n],
             Spieler          = OnlineSpieler(ctx, mapId),
             Lebend           = n,
+            Jetzt            = jetzt,
+            Tick             = tick,
         };
         for (int i = 0; i < n; i++)
         {
@@ -899,6 +912,7 @@ public static partial class Module
             }
         }
         foreach (var b in ctx.Db.Bau.MapId.Filter(mapId)) k.Baue[b.GruppeId] = (b.X, b.Y, b.Art);
+        Messpunkt($"laden_raster K{mapId}");
         KultivierungLaden(ctx, k);
         Messpunkt($"laden_aufbau K{mapId}");
         return k;
@@ -1082,7 +1096,7 @@ public static partial class Module
 
     private static int KarteTicken(ReducerContext ctx, uint mapId, long jetzt, ulong tick)
     {
-        var k = KarteLaden(ctx, mapId, jetzt);
+        var k = KarteLaden(ctx, mapId, jetzt, tick);
         if (k == null)
         {
             BaueAufloesen(ctx, mapId); // letzte Tiere z. B. im Editor gelöscht: Baue zerfallen trotzdem
@@ -1131,7 +1145,7 @@ public static partial class Module
     // mit WanderChance wandern.
     private static void NpcHandeln(ReducerContext ctx, KartenZustand k, int i, long jetzt)
     {
-        var p = ProfilVon(k, i); // Artprofil, angepasst nach Charakterzug und Auren (Narr in der Nähe: später hungrig)
+        ref readonly var p = ref ProfilVon(k, i); // Artprofil, angepasst nach Charakterzug und Auren (Narr in der Nähe: später hungrig)
         bool hungrig = IstHungrig(p, k.Zustand[i], jetzt);
         k.Aktionen[i] = (byte)Aktion.Nichts;
         Schritt("profil");
@@ -1574,6 +1588,15 @@ public static partial class Module
         var s = k.Npcs[self];
         int besteDistanz = radius + 1;
 
+        // Keine lebende Art der Maske auf der Karte (z. B. hungrige Menschen auf einer Karte ohne Hasen): nichts absuchen.
+        if (artMaske != 0)
+        {
+            bool vorhanden = false;
+            for (int a = 0; a < NPC_ARTEN; a++)
+                if ((artMaske & (1 << a)) != 0 && k.ArtAnzahl[a] > 0) { vorhanden = true; break; }
+            if (!vorhanden) artMaske = 0;
+        }
+
         if (artMaske != 0)
         {
             int cy1 = NpcRaster.Zy(s.PosY + radius), cx1 = NpcRaster.Zx(s.PosX + radius);
@@ -1685,7 +1708,7 @@ public static partial class Module
     private static void Laufen(ReducerContext ctx, KartenZustand k, int i, int zx, int zy, bool weg, bool sprint, long jetzt,
         bool betreten = false)
     {
-        var p = ProfilVon(k, i);
+        ref readonly var p = ref ProfilVon(k, i);
         k.AktZielGesetzt[i] = true;
         k.AktZielX[i] = (short)zx;
         k.AktZielY[i] = (short)zy;
@@ -2099,6 +2122,7 @@ public static partial class Module
             zo.FeindSpielerId = 0;
             zo.FeindBisUs = jetzt + ALARM_S * US_PRO_S;
             k.ZustandGeaendert[opfer] = true;
+            if (k.Npcs[opfer].Art == (byte)NpcArt.Mensch) k.Angegriffen.Add(opfer); // Helden sehen ihn noch in diesem Tick
         }
     }
 

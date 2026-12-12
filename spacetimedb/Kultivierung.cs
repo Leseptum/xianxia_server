@@ -36,6 +36,10 @@ public static partial class Module
     // Kultivierung verlängert das Leben: Lebensdauer × (1 + LEBEN_PRO_STUFE · Stufe), also +100 % pro Stufe
     // (Stufe 1: 2×, Stufe 4: 5×, Stufe 9: 10×). Clients spiegeln den Wert (LEBEN_PRO_STUFE in npc.ts).
     private const double LEBEN_PRO_STUFE    = 1.0;
+    // Meditation wird pro Tick exakt in QI_PUFFER angespart und nur alle MEDITATION_BLOCK Ticks (gestaffelt pro NPC)
+    // bzw. sofort bei vollem Qi gutgeschrieben - gleiche Qi-Menge, aber ~10x weniger Kultivierung-Updates (vorher
+    // ~900 pro Tick bei 3.650 Menschen, jedes geht an alle Abonnenten und in den Commitlog).
+    private const int    MEDITATION_BLOCK   = 10;
 
     private static readonly float[] DURCHBRUCH_CHANCEN = { 0.85f, 0.60f, 0.35f, 0.15f }; // nach Stufe
     private const float DURCHBRUCH_CHANCE_DANACH = 0.10f;
@@ -82,8 +86,17 @@ public static partial class Module
     private static double QiFaktor(byte begabung, byte stufe) => begabung / QI_FAKTOR_BASIS * (1 + stufe);
 
     // Qi-Maximum auf einer Stufe - für NPC-Menschen und Spieler gleich.
-    private static ulong QiMaximumFuerStufe(byte stufe) =>
-        (ulong)Math.Round(QI_MAXIMUM_START * Math.Pow(QI_MAXIMUM_FAKTOR, stufe));
+    private static ulong QiMaximumFuerStufe(byte stufe) => QI_MAXIMUM_TABELLE[stufe];
+
+    // Einmal berechnet statt Math.Pow pro Mensch und Tick (KultivierungLaden gleicht jeden Tick alle Zeilen ab).
+    private static readonly ulong[] QI_MAXIMUM_TABELLE = QiMaximumTabelle();
+
+    private static ulong[] QiMaximumTabelle()
+    {
+        var t = new ulong[256];
+        for (int s = 0; s < t.Length; s++) t[s] = (ulong)Math.Round(QI_MAXIMUM_START * Math.Pow(QI_MAXIMUM_FAKTOR, s));
+        return t;
+    }
 
     private static float DurchbruchChance(byte stufe) =>
         stufe < DURCHBRUCH_CHANCEN.Length ? DURCHBRUCH_CHANCEN[stufe] : DURCHBRUCH_CHANCE_DANACH;
@@ -117,6 +130,9 @@ public static partial class Module
     // Reiner Simulationszustand, nach einem Publish leer (dann spendet ein Spender eben einmal früher).
     private static readonly Dictionary<ulong, long> LETZTE_SPENDE = new();                        // Spender -> Spielzeit
     private static readonly Dictionary<ulong, (ulong Empfaenger, long BisUs)> SPENDEZIELE = new(); // Spender -> Empfänger
+    // Angespartes, noch nicht gutgeschriebenes Meditations-Qi (Bruchteile inklusive). Geht bei Publish/Neustart
+    // verloren (höchstens MEDITATION_BLOCK Ticks Meditation) und bei einem zurückgerollten Tick doppelt an.
+    private static readonly Dictionary<ulong, double> QI_PUFFER = new();
 
     // Zähler für die Logzeile "Kultivierung Karte N" (einmal pro Spielminute, VerlaufSchreiben).
     private sealed class KultivierungsZaehler
@@ -135,6 +151,7 @@ public static partial class Module
     {
         LETZTE_SPENDE.Remove(npcId);
         SPENDEZIELE.Remove(npcId);
+        QI_PUFFER.Remove(npcId);
     }
 
     // ---------------------------------------------------------------- Laden / Speichern (NpcTick)
@@ -145,6 +162,7 @@ public static partial class Module
     {
         if (k.ArtAnzahl[(int)NpcArt.Mensch] == 0) return;
         foreach (var q in ctx.Db.Kultivierung.MapId.Filter(k.MapId)) k.Qi[q.NpcId] = q;
+        Messpunkt($"laden_kult K{k.MapId}");
         // Fehlen Zeilen, einzeln über den Primärschlüssel nachsehen, bevor nachgerüstet wird. Grund (12.12.2026):
         // der MapId-Filter lieferte bei genau 1024 Zeilen (32 Byte je Zeile = 32 KiB) gar nichts - vermutlich ein
         // Pufferfehler der Laufzeit beim exakt gefüllten Lesepuffer. Das Nachrüsten legte dann für alle Menschen
@@ -178,6 +196,20 @@ public static partial class Module
                 QiSchreiben(k, neu);
             }
         ZuegeAnwenden(k); // Charakterzüge: Profile, HP, Rebellen, Auren (Charakterzuege.cs)
+        Messpunkt($"laden_zuege K{k.MapId}");
+
+        // Einmal pro Tick statt pro Mensch: wer Qi empfangen kann (die Spender suchen nur in dieser Liste - es sind
+        // meist wenige) und wer gerade angegriffen wird (HeldenAlarm). Empfänger, die im Tick voll werden, filtert
+        // Empfaengt beim Suchen; neue Empfänger entstehen im Tick nicht (Sammelfähigkeit geht nie verloren).
+        for (int i = 0; i < k.Npcs.Length; i++)
+        {
+            if (k.Npcs[i].Art != (byte)NpcArt.Mensch) continue;
+            if (Empfaengt(k, i)) k.Empfaenger.Add(i);
+            var z = k.Zustand[i];
+            if (z.FeindBisUs > k.Jetzt
+                || (z.GruppeId != 0 && k.Gruppen.TryGetValue(z.GruppeId, out var g) && g.FeindBisUs > k.Jetzt))
+                k.Angegriffen.Add(i);
+        }
     }
 
     private static void QiSchreiben(KartenZustand k, in Kultivierung q)
@@ -230,21 +262,33 @@ public static partial class Module
         return n.Art == (byte)NpcArt.Mensch && k.Qi.TryGetValue(n.NpcId, out q) && KannSammeln(q);
     }
 
-    // Qi += Rate (Begabung, Stufe, Spirit Stones der Kachel), stochastisch gerundet - Qi bleibt ganzzahlig.
+    // Qi += Rate (Begabung, Stufe, Spirit Stones der Kachel), exakt angespart in QI_PUFFER; gutgeschrieben werden
+    // die ganzen Einheiten im Meditationsblock des NPCs oder sobald sie das Qi füllen (Durchbruch ohne Verzögerung).
     private static void Meditieren(ReducerContext ctx, KartenZustand k, int i, Kultivierung q)
     {
         if (q.Qi >= q.QiMaximum) { NpcDurchbruch(ctx, k, q.NpcId); return; }
         var n = k.Npcs[i];
-        var w = Wirkung(q); // Weiser schneller, Magier doppelter Spirit-Stone-Bonus
+        ref readonly var w = ref Wirkung(q); // Weiser schneller, Magier doppelter Spirit-Stone-Bonus
         byte steine = k.Steine.Length > 0 ? k.Steine[n.PosX + n.PosY * WELT_BREITE] : (byte)0;
         double rate = QI_NPC_PRO_S * QiFaktor(q.Begabung, q.Stufe) * w.MeditationFaktor
                       * (1 + QI_SPIRIT_STEIN * steine * w.SpiritSteinFaktor);
-        double ganz = Math.Floor(rate);
-        ulong zuwachs = (ulong)ganz + (ctx.Rng.NextDouble() < rate - ganz ? 1UL : 0UL);
-        if (zuwachs == 0) return;
-        q.Qi = Math.Min(q.Qi + zuwachs, q.QiMaximum);
+        QI_PUFFER.TryGetValue(q.NpcId, out double puffer);
+        puffer += rate;
+        double ganz = Math.Floor(puffer);
+        bool fuellt = q.Qi + (ulong)ganz >= q.QiMaximum;
+        if (ganz < 1 || !(fuellt || ImTakt(q.NpcId, k.Tick, MEDITATION_BLOCK)))
+        {
+            QI_PUFFER[q.NpcId] = puffer;
+            return;
+        }
+        q.Qi = Math.Min(q.Qi + (ulong)ganz, q.QiMaximum);
         QiSchreiben(k, q);
-        if (q.Qi >= q.QiMaximum) NpcDurchbruch(ctx, k, q.NpcId);
+        if (fuellt)
+        {
+            QI_PUFFER.Remove(q.NpcId); // was über das Maximum ginge, verfällt (wie vorher beim Kappen)
+            NpcDurchbruch(ctx, k, q.NpcId);
+        }
+        else QI_PUFFER[q.NpcId] = puffer - ganz;
     }
 
     // Kann j Qi empfangen? Ein Mensch, der selbst nicht sammeln kann und noch Platz hat.
@@ -257,7 +301,7 @@ public static partial class Module
     private static bool QiSpenden(ReducerContext ctx, KartenZustand k, int i, Kultivierung q, long jetzt)
     {
         var n = k.Npcs[i];
-        var w = Wirkung(q); // Fürsorger: öfter und schon ab 25 %
+        ref readonly var w = ref Wirkung(q); // Fürsorger: öfter und schon ab 25 %
         if (q.Qi < Math.Max(1UL, (ulong)(q.QiMaximum * w.SpendeAbAnteil))) { SPENDEZIELE.Remove(n.NpcId); return false; }
         if (LETZTE_SPENDE.TryGetValue(n.NpcId, out long zuletzt)
             && jetzt - zuletzt < (long)(SPENDE_ABSTAND_S * w.SpendeAbstandFaktor * US_PRO_S)) return false;
@@ -302,7 +346,7 @@ public static partial class Module
         int beste = -1, besteDist = int.MaxValue;
         bool besteFamilie = false;
         double besteAnteil = double.MinValue;
-        foreach (int j in k.Raster.Umgebung(n.PosX, n.PosY, r))
+        foreach (int j in k.Empfaenger) // vorberechnet (KultivierungLaden) - statt die ganze Sichtweite abzusuchen
         {
             if (j == i || k.Tot[j] || !Empfaengt(k, j)) continue;
             var m = k.Npcs[j];
@@ -337,7 +381,7 @@ public static partial class Module
         if (q.Qi < q.QiMaximum) return;
         var z = KultZaehler(k.MapId);
         z.Versuche++;
-        var w = Wirkung(q);
+        ref readonly var w = ref Wirkung(q);
         int i = k.IndexVonId.TryGetValue(npcId, out int idx) ? idx : -1;
         double chance = DurchbruchChance(q.Stufe) + w.DurchbruchBonus;                    // Magier
         if (i >= 0 && AuraHat(k, i, AURA_PERSPEKTIVE)) chance += PERSPEKTIVE_BONUS;        // Narr in der Nähe
@@ -412,6 +456,7 @@ public static partial class Module
         q.QiBegabt = qiBegabt;
         q.Qi = Math.Min(qi, q.QiMaximum);
         ctx.Db.Kultivierung.NpcId.Update(q);
+        QI_PUFFER.Remove(npcId); // angespartes Meditations-Qi gehört zum alten Stand
         Log.Info($"Karte {q.MapId}: Editor setzt Mensch #{npcId} {(qiBegabt ? "Qi-begabt" : "nicht Qi-begabt")}, Qi {q.Qi}/{q.QiMaximum}.");
     }
 }

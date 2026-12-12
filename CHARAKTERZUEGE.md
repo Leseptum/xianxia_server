@@ -7,10 +7,9 @@ Entwurf, wird Typ für Typ mit dem Nutzer festgelegt (seit 11.12.2026). Quelle d
 - **12.12.2026 – Phase A + B umgesetzt** (`spacetimedb/Charakterzuege.cs`): Stufen-Balance (+100 % Leben pro Stufe;
   Qi-Maximum bleibt ×1,5 pro Stufe – ×1,1 ließ die Besten in einer Stunde auf Stufe 30 steigen) und alle Stufe-1-Wirkungen außer Herrscher (Herrschaft) und Schöpfer (Ressourcen),
   dazu „Tiere vertrauen ihm“ des Unschuldigen ab Stufe 3. Im Editor: Zug/Stufe setzen und Wirkungen ansehen.
-- **Offen vor C (Beobachtung 12.12.2026, Karte 2)**: Fast jeder Mensch erwacht – die Spenden der vielen Erwachten
-  bringen jedes Neugeborene schnell auf Stufe 1 (nur ~12 von ~3.650 noch auf Stufe 0). Die Züge sind dadurch keine
-  Besonderheit mehr, und jeder Mensch durchläuft die teuren Sammler-Pfade (Tick ~135 µs pro Mensch). Vorschläge
-  A/B/C in `PLAN.md` (empfohlen: Chance auf Stufe 1 für Nicht-Begabte nach Begabung).
+- **Erweckungs-Kette (12.12.2026, Karte 2)**: Fast jeder Mensch erwacht – die Spenden der vielen Erwachten
+  bringen jedes Neugeborene schnell auf Stufe 1. Entscheidung des Nutzers: bleibt so (Menschen nicht benachteiligen);
+  stattdessen wurde der Tick der Menschen beschleunigt (555 → 301 ms bei ~3.650 Menschen, `PLAN.md`).
 - **Als Nächstes**: C – höhere Stufen (ohne Herrschaft/Gebäude), D – Herrschaft, E – Gebäude der Stufe 10.
 
 ## Grundregeln

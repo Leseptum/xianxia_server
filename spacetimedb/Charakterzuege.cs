@@ -32,6 +32,16 @@ public static partial class Module
     private const int    QI_ORT_PROBEN       = 3;     // Kacheln pro Tick, die der Entdecker auf Spirit Stones prüft
     private const int    QI_ORT_WEITE        = 20;    // so weit geht er zu einem gemerkten Qi-Ort
 
+    // Fähigkeits-Bits pro NPC im Tick (KartenZustand.Faehig, aus ZuegeAnwenden): ab der Mindeststufe des Zugs.
+    private const ushort FAEHIG_HILFT_ALLEN      = 1;
+    private const ushort FAEHIG_BESCHUETZT       = 2;
+    private const ushort FAEHIG_HEILT            = 4;
+    private const ushort FAEHIG_OHNE_ZUSAMMENHALT = 8;
+    private const ushort FAEHIG_QI_ORTE          = 16;
+    private const ushort FAEHIG_UNBERECHENBAR    = 32;
+    private const ushort FAEHIG_TRENNT_SICH      = 64;
+    private const ushort FAEHIG_STREIFZUG        = 128; // StreifzugFaktor != 1 (Entdecker)
+
     private enum SpendeZiel : byte
     {
         NaechsterDurchbruch = 0, // wer seinem Durchbruch am nächsten ist (Standard)
@@ -111,8 +121,9 @@ public static partial class Module
         return w;
     }
 
-    private static ZugWirkung Wirkung(in Kultivierung q) =>
-        ZUG_WIRKUNG[q.Charakterzug <= CHARAKTERZUEGE ? q.Charakterzug : 0];
+    // Referenz statt Kopie: die Struktur ist groß, und die Zweige fragen sie für jeden Menschen mehrfach ab.
+    private static ref readonly ZugWirkung Wirkung(in Kultivierung q) =>
+        ref ZUG_WIRKUNG[q.Charakterzug <= CHARAKTERZUEGE ? q.Charakterzug : 0];
 
     // Hat ein Mensch diese Fähigkeit (Mindeststufe aus ZugWirkung) auf seiner Stufe?
     private static bool Hat(byte mindeststufe, in Kultivierung q) =>
@@ -125,9 +136,46 @@ public static partial class Module
         return k.Npcs[i].Art == (byte)NpcArt.Mensch && k.Qi.TryGetValue(k.Npcs[i].NpcId, out q) && q.Charakterzug != 0;
     }
 
-    // Verhaltensprofil eines NPCs in diesem Tick: für erwachte Menschen angepasst (ProfileBauen), sonst das Artprofil.
-    private static NpcVerhalten ProfilVon(KartenZustand k, int i) =>
-        k.Profile.Count > 0 && k.Profile.TryGetValue(i, out var p) ? p : NPC_VERHALTEN[k.Npcs[i].Art];
+    // Verhaltensprofil eines NPCs in diesem Tick: für erwachte Menschen und Menschen unter einer Aura angepasst
+    // (ZuegeAnwenden), sonst das Artprofil. Referenz - wer es ändern will, kopiert es (var p = ProfilVon(...)).
+    private static ref readonly NpcVerhalten ProfilVon(KartenZustand k, int i)
+    {
+        if (k.HatProfil.Length > 0 && k.HatProfil[i]) return ref k.Profile[i];     // unter einer Aura angepasst
+        if (k.Zug.Length > 0 && k.Zug[i] != 0) return ref MENSCH_ZUG_PROFIL![k.Zug[i]]; // erwacht: Profil seines Zugs
+        return ref NPC_VERHALTEN[k.Npcs[i].Art];
+    }
+
+    // Menschenprofil je Charakterzug - hängt nur vom Zug ab, nicht von der Stufe, also einmal statt pro Mensch und
+    // Tick. Erst beim ersten Gebrauch gebaut: statische Felder verschiedener Dateien einer partiellen Klasse haben
+    // keine feste Initialisierungsreihenfolge (NPC_VERHALTEN, ZUG_WIRKUNG).
+    private static NpcVerhalten[]? MENSCH_ZUG_PROFIL;
+
+    private static NpcVerhalten[] MenschZugProfile()
+    {
+        if (MENSCH_ZUG_PROFIL != null) return MENSCH_ZUG_PROFIL;
+        var profile = new NpcVerhalten[CHARAKTERZUEGE + 1];
+        for (int zug = 0; zug <= CHARAKTERZUEGE; zug++)
+        {
+            ref readonly var w = ref ZUG_WIRKUNG[zug];
+            var p = NPC_VERHALTEN[(int)NpcArt.Mensch];
+            p.Wahrnehmungsradius = (byte)Math.Clamp(p.Wahrnehmungsradius + w.WahrnehmungPlus, 1, 255);
+            p.HungrigNachS       = (int)Math.Round(p.HungrigNachS * w.HungerFaktor);
+            p.VerhungertNachS    = (int)Math.Round(p.VerhungertNachS * w.HungerFaktor);
+            p.ReproCooldownS     = (int)Math.Round(p.ReproCooldownS * w.ReproFaktor);
+            p.Schaden            = (ushort)Math.Round(p.Schaden * w.SchadenFaktor);
+            profile[zug] = p;
+        }
+        return MENSCH_ZUG_PROFIL = profile;
+    }
+
+    private static void ProfilSetzen(KartenZustand k, int i, in NpcVerhalten p)
+    {
+        if (k.HatProfil.Length == 0) { k.Profile = new NpcVerhalten[k.Npcs.Length]; k.HatProfil = new bool[k.Npcs.Length]; }
+        k.Profile[i] = p;
+        k.HatProfil[i] = true;
+    }
+
+    private static bool Faehig(KartenZustand k, int i, ushort bit) => k.Faehig.Length > 0 && (k.Faehig[i] & bit) != 0;
 
     private static bool AuraHat(KartenZustand k, int i, ushort bit) => k.Aura.Length > 0 && (k.Aura[i] & bit) != 0;
 
@@ -154,18 +202,33 @@ public static partial class Module
                 k.NpcGeaendert[i] = true;
             }
             if (q.Charakterzug == 0) continue;
-            var w = Wirkung(q);
+            ref readonly var w = ref Wirkung(q);
 
-            var p = NPC_VERHALTEN[n.Art];
-            p.Wahrnehmungsradius = (byte)Math.Clamp(p.Wahrnehmungsradius + w.WahrnehmungPlus, 1, 255);
-            p.HungrigNachS       = (int)Math.Round(p.HungrigNachS * w.HungerFaktor);
-            p.VerhungertNachS    = (int)Math.Round(p.VerhungertNachS * w.HungerFaktor);
-            p.ReproCooldownS     = (int)Math.Round(p.ReproCooldownS * w.ReproFaktor);
-            p.Schaden            = (ushort)Math.Round(p.Schaden * w.SchadenFaktor);
-            k.Profile[i] = p;
+            // Profil: festes Profil seines Zugs (MenschZugProfile), ProfilVon liest es über k.Zug.
+            if (q.Charakterzug <= CHARAKTERZUEGE)
+            {
+                MenschZugProfile();
+                if (k.Zug.Length == 0) k.Zug = new byte[k.Npcs.Length];
+                k.Zug[i] = q.Charakterzug;
+            }
+
+            ushort faehig = 0;
+            if (Hat(w.HilftAllen, q)) faehig |= FAEHIG_HILFT_ALLEN;
+            if (Hat(w.Beschuetzt, q)) faehig |= FAEHIG_BESCHUETZT;
+            if (Hat(w.Heilt, q)) faehig |= FAEHIG_HEILT;
+            if (Hat(w.OhneZusammenhalt, q)) faehig |= FAEHIG_OHNE_ZUSAMMENHALT;
+            if (Hat(w.FindetQiOrte, q)) faehig |= FAEHIG_QI_ORTE;
+            if (Hat(w.Unberechenbar, q)) faehig |= FAEHIG_UNBERECHENBAR;
+            if (Hat(w.TrenntSich, q)) faehig |= FAEHIG_TRENNT_SICH;
+            if (w.StreifzugFaktor != 1f) faehig |= FAEHIG_STREIFZUG;
+            if (faehig != 0)
+            {
+                if (k.Faehig.Length == 0) k.Faehig = new ushort[k.Npcs.Length];
+                k.Faehig[i] = faehig;
+            }
 
             // Rebell: trennt sich von seiner Familie und führt eine eigene (andere dürfen ihm beitreten).
-            if (Hat(w.TrenntSich, q) && k.Zustand[i].GruppeId != n.NpcId)
+            if ((faehig & FAEHIG_TRENNT_SICH) != 0 && k.Zustand[i].GruppeId != n.NpcId)
                 GruppeWechseln(k, i, n.NpcId);
 
             if (Hat(w.TiereVertrauen, q))
@@ -180,11 +243,21 @@ public static partial class Module
             if (Hat(w.Perspektivwechsel, q)) bits |= AURA_PERSPEKTIVE;
             if (bits == 0) continue;
             if (k.Aura.Length == 0) k.Aura = new ushort[k.Npcs.Length];
-            foreach (int j in k.Raster.Umgebung(n.PosX, n.PosY, AURA_RADIUS))
+            // Direkte Zellschleifen statt Raster.Umgebung (yield-Iterator, im Interpreter teuer) - läuft für jeden
+            // Weisen und Narren in jedem Tick.
+            int cy1 = NpcRaster.Zy(n.PosY + AURA_RADIUS), cx1 = NpcRaster.Zx(n.PosX + AURA_RADIUS);
+            for (int cy = NpcRaster.Zy(n.PosY - AURA_RADIUS); cy <= cy1; cy++)
+            for (int cx = NpcRaster.Zx(n.PosX - AURA_RADIUS); cx <= cx1; cx++)
             {
-                if (j == i || k.Tot[j] || k.Npcs[j].Art != (byte)NpcArt.Mensch) continue;
-                if (Cheb(k.Npcs[j].PosX, k.Npcs[j].PosY, n.PosX, n.PosY) > AURA_RADIUS) continue;
-                k.Aura[j] |= bits;
+                var zelle = k.Raster.Zelle(cx, cy);
+                if (zelle == null) continue;
+                for (int t = 0; t < zelle.Count; t++)
+                {
+                    int j = zelle[t];
+                    if (j == i || k.Tot[j] || k.Npcs[j].Art != (byte)NpcArt.Mensch) continue;
+                    if (Cheb(k.Npcs[j].PosX, k.Npcs[j].PosY, n.PosX, n.PosY) > AURA_RADIUS) continue;
+                    k.Aura[j] |= bits;
+                }
             }
         }
 
@@ -195,25 +268,26 @@ public static partial class Module
         for (int j = 0; j < k.Aura.Length; j++)
         {
             if ((k.Aura[j] & AURA_SPASS) == 0) continue;
-            var p = ProfilVon(k, j);
+            var p = ProfilVon(k, j); // Kopie, wird verändert
             p.HungrigNachS = (int)(p.HungrigNachS * SPASS_HUNGER_FAKTOR);
-            k.Profile[j] = p;
+            ProfilSetzen(k, j, p);
         }
     }
 
-    private static bool IstRebell(KartenZustand k, int i) => ZugVon(k, i, out var q) && Hat(Wirkung(q).TrenntSich, q);
+    private static bool IstRebell(KartenZustand k, int i) => Faehig(k, i, FAEHIG_TRENNT_SICH);
 
     // ---------------------------------------------------------------- Verhalten (aus NpcHandeln)
 
-    // Held: ohne eigenen Alarm übernimmt er den Feind eines angegriffenen Menschen in ALARM_RADIUS.
+    // Held: ohne eigenen Alarm übernimmt er den Feind eines angegriffenen Menschen in ALARM_RADIUS. Geprüft werden
+    // nur die Menschen mit aktivem Alarm (k.Angegriffen, meist leer) statt aller Menschen im Umkreis.
     private static Ziel HeldenAlarm(KartenZustand k, int i, long jetzt)
     {
         var keins = new Ziel { NpcIndex = -1, SpielerIndex = -1 };
-        if (!ZugVon(k, i, out var q) || !Hat(Wirkung(q).HilftAllen, q)) return keins;
+        if (k.Angegriffen.Count == 0 || !Faehig(k, i, FAEHIG_HILFT_ALLEN)) return keins;
         var n = k.Npcs[i];
-        foreach (int j in k.Raster.Umgebung(n.PosX, n.PosY, ALARM_RADIUS))
+        foreach (int j in k.Angegriffen)
         {
-            if (j == i || k.Tot[j] || k.Npcs[j].Art != (byte)NpcArt.Mensch) continue;
+            if (j == i || k.Tot[j]) continue;
             if (Cheb(k.Npcs[j].PosX, k.Npcs[j].PosY, n.PosX, n.PosY) > ALARM_RADIUS) continue;
             var ziel = AlarmZiel(k, j, jetzt);
             if (ziel.Gefunden && ziel.NpcIndex != i) return ziel;
@@ -225,7 +299,7 @@ public static partial class Module
     // dann der niedrigste HP-Anteil) und greift an, sobald der Angreifer neben ihm steht. false = normal kämpfen.
     private static bool Beschuetzen(ReducerContext ctx, KartenZustand k, int i, Ziel feind, long jetzt)
     {
-        if (!ZugVon(k, i, out var q) || !Hat(Wirkung(q).Beschuetzt, q)) return false;
+        if (!Faehig(k, i, FAEHIG_BESCHUETZT)) return false;
         ulong gid = k.Zustand[i].GruppeId;
         if (gid == 0) return false;
         var n = k.Npcs[i];
@@ -256,7 +330,7 @@ public static partial class Module
     // geht hin und heilt ihn aus HEIL_RADIUS mit eigenem Qi - HEILUNG_HP pro Stufe, höchstens alle HEIL_TAKT_S.
     private static bool Heilen(ReducerContext ctx, KartenZustand k, int i, bool hungrig, long jetzt)
     {
-        if (hungrig || !ZugVon(k, i, out var q) || !Hat(Wirkung(q).Heilt, q) || q.Qi == 0) return false;
+        if (hungrig || !Faehig(k, i, FAEHIG_HEILT) || !ZugVon(k, i, out var q) || q.Qi == 0) return false;
         var n = k.Npcs[i];
         int sicht = ProfilVon(k, i).Wahrnehmungsradius;
         ulong gid = k.Zustand[i].GruppeId;
@@ -293,11 +367,10 @@ public static partial class Module
         return true;
     }
 
-    private static bool OhneZusammenhalt(KartenZustand k, int i) =>
-        ZugVon(k, i, out var q) && Hat(Wirkung(q).OhneZusammenhalt, q);
+    private static bool OhneZusammenhalt(KartenZustand k, int i) => Faehig(k, i, FAEHIG_OHNE_ZUSAMMENHALT);
 
     private static float StreifzugFaktor(KartenZustand k, int i) =>
-        ZugVon(k, i, out var q) ? Wirkung(q).StreifzugFaktor : 1f;
+        Faehig(k, i, FAEHIG_STREIFZUG) && ZugVon(k, i, out var q) ? Wirkung(q).StreifzugFaktor : 1f;
 
     // Gemerkter Qi-Ort pro Entdecker (Modulspeicher): Kachel mit den meisten Spirit Stones, die er gesehen hat.
     private static readonly Dictionary<ulong, (short X, short Y, byte Steine)> QI_ORTE = new();
@@ -306,11 +379,10 @@ public static partial class Module
     // und merkt sich Qi-Orte. true = Aktion gesetzt.
     private static bool ZugLeerlauf(ReducerContext ctx, KartenZustand k, int i, bool hungrig, long jetzt)
     {
-        if (hungrig || !ZugVon(k, i, out var q)) return false;
-        var w = Wirkung(q);
+        if (hungrig || !Faehig(k, i, FAEHIG_UNBERECHENBAR | FAEHIG_QI_ORTE)) return false;
         var n = k.Npcs[i];
 
-        if (Hat(w.Unberechenbar, q) && ctx.Rng.NextDouble() < NARR_ZUFALL
+        if (Faehig(k, i, FAEHIG_UNBERECHENBAR) && ctx.Rng.NextDouble() < NARR_ZUFALL
             && ZufaelligerSchritt(ctx, k.Boeden, k.Belegt, n.PosX, n.PosY, out short zx, out short zy))
         {
             k.Aktionen[i] = (byte)Aktion.Wandern;
@@ -318,7 +390,7 @@ public static partial class Module
             return true;
         }
 
-        if (!Hat(w.FindetQiOrte, q)) return false;
+        if (!Faehig(k, i, FAEHIG_QI_ORTE)) return false;
         QiOrteAbtasten(ctx, k, i);
         if (ctx.Rng.NextDouble() < ENTDECKER_ERKUNDEN && Streifzug(ctx, k, i, jetzt))
         {
@@ -347,9 +419,9 @@ public static partial class Module
     // Vor dem Meditieren: ein Entdecker mit gemerktem, besserem Qi-Ort in Reichweite geht erst dorthin.
     private static bool ZumQiOrt(ReducerContext ctx, KartenZustand k, int i, long jetzt)
     {
+        if (!Faehig(k, i, FAEHIG_QI_ORTE)) return false;
         var n = k.Npcs[i];
         if (!QI_ORTE.TryGetValue(n.NpcId, out var ort)) return false;
-        if (!ZugVon(k, i, out var q) || !Hat(Wirkung(q).FindetQiOrte, q)) return false;
         int dist = Cheb(n.PosX, n.PosY, ort.X, ort.Y);
         if (dist == 0 || dist > QI_ORT_WEITE) return false;
         byte hier = k.Steine.Length > 0 ? k.Steine[n.PosX + n.PosY * WELT_BREITE] : (byte)0;
@@ -400,6 +472,7 @@ public static partial class Module
         q.QiMaximum = QiMaximumFuerStufe(stufe);
         q.Qi = 0;
         ctx.Db.Kultivierung.NpcId.Update(q);
+        QI_PUFFER.Remove(npcId); // angespartes Meditations-Qi gehört zum alten Stand
         Log.Info($"Karte {q.MapId}: Editor setzt Mensch #{npcId} auf Stufe {stufe}, {(Charakterzug)charakterzug}.");
     }
 }
