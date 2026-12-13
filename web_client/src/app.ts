@@ -1,9 +1,9 @@
-import { tables, type DbConnection } from "./module_bindings";
-import type { Player as PlayerRow, Npc as NpcRow } from "./module_bindings/types";
-import { connect, clearCachedIdentity } from "./connection";
-import { sha256Hex } from "./sha256";
-import { loadWorld, bodenColorCss, isWalkableBoden, type WorldGrid } from "./world";
-import { NPC_ART_NAMES, NPC_FARBEN } from "./npc";
+import { tables, type DbConnection } from "@xianxia/gemeinsam/module_bindings";
+import type { Player as PlayerRow, Npc as NpcRow } from "@xianxia/gemeinsam/module_bindings/types";
+import { connect, clearCachedIdentity } from "@xianxia/gemeinsam/connection";
+import { sha256Hex } from "@xianxia/gemeinsam/sha256";
+import { loadWorld, bodenColorCss, isWalkableBoden, type WorldGrid } from "@xianxia/gemeinsam/world";
+import { NPC_ART_NAMES, NPC_FARBEN } from "@xianxia/gemeinsam/npc";
 import { CONFIG } from "./config";
 
 let connection: DbConnection | null = null;

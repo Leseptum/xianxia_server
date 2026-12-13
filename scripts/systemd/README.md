@@ -89,8 +89,8 @@ der Benutzer angemeldet ist.
 
 - **Nicht zusätzlich im `screen` starten**: dieselben Ports – der zweite Start bricht ab
   (`--non-interactive`/`--strictPort`). Vorher `scripts/service.sh stop`.
-- **`npm install`** in `client/` bzw. `web_client/` ist Voraussetzung; fehlt `node_modules`,
-  bricht der Dienst mit einem Hinweis im Log ab.
+- **`npm install`** im Repo-Root ist Voraussetzung (npm-Workspace, Vite liegt in `node_modules/`
+  der Wurzel); fehlt es, bricht der Dienst mit einem Hinweis im Log ab.
 - **Stoppen von SpacetimeDB** wartet bis zu 60 s auf sauberes Herunterfahren, dann wird hart
   beendet.
 - Isolierte Test-Server (Port 3010 usw., siehe `CLAUDE.md`) sind von den Diensten unabhängig.

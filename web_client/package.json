@@ -5,17 +5,18 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "spacetimedb": "^2.8.2"
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "jsdom": "^30.0.1",
-    "typescript": "^5.9.0",
-    "vite": "^6.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.3",
     "vitest": "^4.1.11"
+  },
+  "dependencies": {
+    "@xianxia/gemeinsam": "0.1.0"
   }
 }

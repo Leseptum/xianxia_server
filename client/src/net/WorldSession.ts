@@ -1,11 +1,11 @@
-import type { DbConnection } from "../module_bindings";
+import type { DbConnection } from "@xianxia/gemeinsam/module_bindings";
 import type {
   Kultivierung as KultivierungRow,
   Npc as NpcRow,
   Player as PlayerRow,
   WorldTile as WorldTileRow,
-} from "../module_bindings/types";
-import { isWalkableBoden, type WorldGrid } from "../world";
+} from "@xianxia/gemeinsam/module_bindings/types";
+import { isWalkableBoden, type WorldGrid } from "@xianxia/gemeinsam/world";
 import type { Point } from "../logic/projection";
 import { PredictedPosition, type Direction } from "../logic/movement";
 import { nearestInRange } from "../logic/combat";

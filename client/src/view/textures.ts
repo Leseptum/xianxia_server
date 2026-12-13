@@ -1,5 +1,5 @@
 import * as Phaser from "phaser";
-import { BODEN, bodenColorCss } from "../world";
+import { BODEN, bodenColorCss } from "@xianxia/gemeinsam/world";
 
 // Programmatisch erzeugte Platzhalter-Grafiken - keine Asset-Dateien. Werden einmal in der
 // BootScene angelegt und über die Keys unten von allen Szenen benutzt.

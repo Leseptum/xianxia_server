@@ -22,7 +22,7 @@ public static partial class Module
     }
 
     // Editor: legt eine Karte aus der Editor-Vorschau an. Der Editor generiert mit
-    // web_client/src/kartengenerator.ts und schickt die fertigen Kacheln (Kartengenerator.BYTES_PRO_KACHEL pro
+    // gemeinsam/src/kartengenerator.ts und schickt die fertigen Kacheln (Kartengenerator.BYTES_PRO_KACHEL pro
     // Kachel, Index x + y*Breite: Biom, Kräuter, Spirit Stones, Holz, Erz) - gespeichert wird
     // also genau, was die Vorschau gezeigt hat. Die Parameter landen nur zur Dokumentation (und
     // zum erneuten Laden in die Vorschau) in WorldMeta. Dauert Sekunden (65.536 Inserts + NPCs).

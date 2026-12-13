@@ -1,0 +1,25 @@
+{
+  "name": "@xianxia/gemeinsam",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Gemeinsamer Code von client/ und web_client/: Bindings, Verbindung, Welt-Raster, NPC-Namen, SHA-256, Kartengenerator",
+  "exports": {
+    "./module_bindings": "./src/module_bindings/index.ts",
+    "./module_bindings/types": "./src/module_bindings/types.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "spacetimedb": "~2.8.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "jsdom": "^30.0.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.11"
+  }
+}

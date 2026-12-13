@@ -2,7 +2,7 @@
 
 Der eigentliche Spielclient: Phaser 3 + TypeScript (Vite, offizielles `spacetimedb`-SDK),
 Ansicht von oben mit aufrechten Figuren (nicht gedreht: Norden = oben; quadratische Kacheln 64×64). Spricht mit demselben SpacetimeDB-Modul
-(`spacetimedb/Lib.cs`) wie der ältere Top-Down-Testclient `web_client/`, der als Testwerkzeug und
+(`spacetimedb/`) wie der ältere Top-Down-Testclient `web_client/`, der als Testwerkzeug und
 für den Karteneditor (`web_client/editor.html`) bestehen bleibt.
 
 ## Server starten (separates Terminal)
@@ -15,10 +15,13 @@ scripts/publish.sh local     # aus dem Repo-Root, siehe CLAUDE.md
 ## Client starten
 
 ```bash
+npm install   # einmalig, im Repo-Root (npm-Workspace: gemeinsam/, client/, web_client/)
 cd client
-npm install   # einmalig
 npm run dev
 ```
+
+Bindings, Verbindung, Welt-Raster, NPC-Namen und SHA-256 kommen aus dem Workspace-Paket
+`@xianxia/gemeinsam` (`../gemeinsam/`), das auch `web_client/` benutzt.
 
 Wie beim `web_client` bindet Vite an alle Interfaces; der Standard-Server wird aus dem
 aufgerufenen Hostnamen abgeleitet (`ws://<host>:3000` über `http:`, `wss://db<host>` über

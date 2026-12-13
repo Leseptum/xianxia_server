@@ -14,7 +14,7 @@ public struct GeneratorParameter
     public byte   Fluesse;
 }
 
-// Kartengenerator: 1:1-Port von web_client/src/kartengenerator.ts (dort ausführlich kommentiert).
+// Kartengenerator: 1:1-Port von gemeinsam/src/kartengenerator.ts (dort ausführlich kommentiert).
 // Im Spiel nur für Init (Standardkarte) gebraucht - Editor-Karten kommen als fertige Bytes über
 // KarteSpeichern. Beide Seiten rechnen in double mit denselben Operationen in derselben
 // Reihenfolge und demselben PRNG (Mulberry32), daher dieselben Bytes: Init loggt die

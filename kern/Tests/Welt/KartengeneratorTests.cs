@@ -17,7 +17,7 @@ public class KartengeneratorTests
         return n;
     }
 
-    // Gleicher Wert wie in web_client/src/kartengenerator.test.ts und im Init-Log des Servers: TS und C#
+    // Gleicher Wert wie in gemeinsam/src/kartengenerator.test.ts und im Init-Log des Servers: TS und C#
     // erzeugen dieselben Bytes. Ändert sich der Generator, beide Seiten anpassen und hier nachziehen.
     [Fact]
     public void Standardkarte_hat_die_gepinnte_Pruefsumme_wie_TypeScript()

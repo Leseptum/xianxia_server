@@ -8,9 +8,11 @@
 set -euo pipefail
 modus=${1:-dev}
 port=${2:?Port fehlt}
-vite=./node_modules/.bin/vite
+# npm-Workspace (package.json im Repo-Root): Vite liegt im node_modules der Wurzel, nicht im Client.
+vite=../node_modules/.bin/vite
+[ -x "$vite" ] || vite=./node_modules/.bin/vite
 if [ ! -x "$vite" ]; then
-  echo "$(pwd): node_modules fehlt - einmal 'npm install' ausführen." >&2
+  echo "$(pwd): node_modules fehlt - einmal 'npm install' im Repo-Root ausführen." >&2
   exit 1
 fi
 case "$modus" in

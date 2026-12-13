@@ -1,5 +1,5 @@
 import * as Phaser from "phaser";
-import type { WorldGrid } from "../world";
+import type { WorldGrid } from "@xianxia/gemeinsam/world";
 import type { TileMetrics } from "../logic/projection";
 import { TEXTURES, TILESET_MARGIN, TILESET_SPACING, tileIndexForBoden } from "./textures";
 

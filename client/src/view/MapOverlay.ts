@@ -1,6 +1,6 @@
 import * as Phaser from "phaser";
 import type { WorldSession } from "../net/WorldSession";
-import { NPC_FARBEN } from "../npc";
+import { NPC_FARBEN } from "@xianxia/gemeinsam/npc";
 
 const MINIMAP_TEXTURE = "minimap";
 

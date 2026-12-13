@@ -1,9 +1,9 @@
-import { tables, type DbConnection } from "../module_bindings";
-import type { Player as PlayerRow } from "../module_bindings/types";
-import { clearCachedIdentity, connect } from "../connection";
+import { tables, type DbConnection } from "@xianxia/gemeinsam/module_bindings";
+import type { Player as PlayerRow } from "@xianxia/gemeinsam/module_bindings/types";
+import { clearCachedIdentity, connect } from "@xianxia/gemeinsam/connection";
 import { CONFIG } from "../config";
-import { sha256Hex } from "../sha256";
-import { loadWorld } from "../world";
+import { sha256Hex } from "@xianxia/gemeinsam/sha256";
+import { loadWorld } from "@xianxia/gemeinsam/world";
 import { WorldSession } from "./WorldSession";
 
 /**

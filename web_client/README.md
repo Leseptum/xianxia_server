@@ -1,13 +1,13 @@
 # Web-Testclient (Xianxia)
 
-Minimaler TypeScript-Testclient für den SpacetimeDB-Server (`spacetimedb/Lib.cs`):
+Minimaler TypeScript-Testclient für den SpacetimeDB-Server (`spacetimedb/`):
 Login/Registrierung, Weltkarte, Bewegung, Qi-Sammeln, Durchbruch, andere Spieler
 live sehen. Nutzt das offizielle `spacetimedb`-SDK (echte WebSocket-Verbindung
 mit Subscriptions statt Polling) über Vite gebaut — `npm install` + Build-Schritt
 nötig, siehe unten (früher: reines Build-Schritt-loses HTML/CSS/JS).
 
 **Nicht der Spielclient** — der eigentliche Spielclient ist `client/` (Phaser 3,
-isometrisch, siehe `../client/README.md`). Dieser Testclient bleibt als Werkzeug zum
+von oben, siehe `../client/README.md`). Dieser Testclient bleibt als Werkzeug zum
 schnellen Testen der Reducer/Tabellen und als Heimat des Karteneditors
 (`editor.html`) bestehen.
 
@@ -21,10 +21,14 @@ scripts/publish.sh local     # aus dem Repo-Root; setzt danach auch das Editor-P
 ## Client starten
 
 ```bash
+npm install   # einmalig, im Repo-Root (npm-Workspace: gemeinsam/, client/, web_client/)
 cd web_client
-npm install   # einmalig
 npm run dev
 ```
+
+Gemeinsamer Code mit `client/` (Bindings, Verbindung, Welt-Raster, NPC-Namen, SHA-256,
+Kartengenerator) liegt im Workspace-Paket `@xianxia/gemeinsam` (`../gemeinsam/`). Der
+Karteneditor besteht aus `src/editor.ts` (Einstieg) und den Modulen in `src/editor/`.
 
 Vite gibt beim Start eine lokale URL (z.B. `http://localhost:8081`) und eine
 Netzwerk-URL für den LAN-Zugriff aus. Von einem anderen Gerät im selben LAN:
@@ -35,7 +39,7 @@ Hostnamen ab, keine Konfiguration nötig.
 Für einen Produktions-Build (statische Dateien, z.B. zum Deployment):
 
 ```bash
-npm run build      # erzeugt dist/
+npm run build      # tsc --noEmit + vite build, erzeugt dist/
 npm run preview    # dist/ lokal ausliefern, zum Gegenchecken
 ```
 
@@ -160,7 +164,7 @@ Ein Reload behält die Identity des Tabs, Schließen des Tabs verwirft sie.
 - Ressourcen pro Tile (`kraeuter_menge`, `spirit_stones`, `holz`, `erz`) werden
   im Hauptclient geladen, aber nicht gerendert — nur der Boden bestimmt die
   Kachelfarbe. Im Karteneditor sind sie einsehbar/editierbar.
-- **Ein Spieler pro Identity**: `Register` (`Lib.cs`) legt pro Identity nur
+- **Ein Spieler pro Identity**: `Register` (`spacetimedb/Reducer/Spieler.cs`) legt pro Identity nur
   einmal einen Spieler an — ein zweiter `Registrieren`-Versuch mit derselben
   Identity, aber anderem Namen, tut serverseitig nichts (kein Fehler, einfach
   kein Insert), der Client meldet dann einen Fehler. Siehe "Mehrere Spieler

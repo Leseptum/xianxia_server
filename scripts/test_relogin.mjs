@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const sdkPath = join(__dirname, "..", "web_client", "node_modules", "spacetimedb", "dist", "index.mjs");
+const sdkPath = join(__dirname, "..", "node_modules", "spacetimedb", "dist", "index.mjs");
 
 const {
   DbConnectionImpl,

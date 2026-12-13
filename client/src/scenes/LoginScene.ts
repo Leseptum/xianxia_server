@@ -1,5 +1,5 @@
 import * as Phaser from "phaser";
-import type { Player as PlayerRow } from "../module_bindings/types";
+import type { Player as PlayerRow } from "@xianxia/gemeinsam/module_bindings/types";
 import type { GameClient } from "../net/GameClient";
 import { errorMessage } from "../net/errors";
 import { SCENES, type LoginSceneData, type WorldSceneData } from "./keys";

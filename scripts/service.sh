@@ -63,9 +63,7 @@ installieren() {
   local spacetime
   spacetime=$(command -v spacetime) || { echo "spacetime-CLI nicht im PATH." >&2; exit 1; }
   command -v node >/dev/null || { echo "node nicht im PATH (nvm geladen?)." >&2; exit 1; }
-  for verz in client web_client; do
-    [ -x "$REPO/$verz/node_modules/.bin/vite" ] || echo "Warnung: $verz/node_modules fehlt - 'cd $verz && npm install'." >&2
-  done
+  [ -x "$REPO/node_modules/.bin/vite" ] || echo "Warnung: node_modules fehlt - 'npm install' im Repo-Root (npm-Workspace)." >&2
 
   [ -f "$KONFIG" ] && echo "Konfiguration bleibt: $KONFIG" || konfig_schreiben
 

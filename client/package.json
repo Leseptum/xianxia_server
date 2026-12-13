@@ -11,8 +11,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "phaser": "^3.90.0",
-    "spacetimedb": "^2.8.2"
+    "@xianxia/gemeinsam": "0.1.0",
+    "phaser": "^3.90.0"
   },
   "devDependencies": {
     "jsdom": "^30.0.1",

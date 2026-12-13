@@ -15,7 +15,7 @@ public enum Biom : byte
 }
 
 // Boden: entscheidet über Begehbarkeit und Ressourcen. Überweidung, Baue und der Editor ändern nur
-// den Boden. Clients spiegeln die Werte von Hand (BODEN in world.ts, textures.ts, editor.ts).
+// den Boden. Clients spiegeln die Werte von Hand (BODEN in world.ts, textures.ts, editor/konstanten.ts).
 public enum Boden : byte
 {
     Wasser    = 0,

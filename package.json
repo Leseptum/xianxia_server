@@ -1,0 +1,15 @@
+{
+  "name": "xianxia",
+  "private": true,
+  "description": "npm-Workspace der Clients: gemeinsam/ (@xianxia/gemeinsam) <- client/ (Phaser-Spielclient), web_client/ (Testclient + Karteneditor)",
+  "workspaces": [
+    "gemeinsam",
+    "client",
+    "web_client"
+  ],
+  "scripts": {
+    "test": "npm test --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "build": "npm run build -w client -w web_client"
+  }
+}

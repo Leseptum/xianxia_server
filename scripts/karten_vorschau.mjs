@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Kartenvorschau ohne Server: rendert Karten aus web_client/src/kartengenerator.ts als PNG.
+// Kartenvorschau ohne Server: rendert Karten aus gemeinsam/src/kartengenerator.ts als PNG.
 // Braucht Node >= 22.18/23.6 (lädt .ts direkt, Type-Stripping).
 //
 //   node scripts/karten_vorschau.mjs [ausgabe-dir] [--seeds 42,7,1234] [--param key=wert ...] [--varianten]
@@ -16,7 +16,7 @@ import {
   BYTES_PRO_KACHEL,
   B,
   kachelPruefsumme,
-} from "../web_client/src/kartengenerator.ts";
+} from "../gemeinsam/src/kartengenerator.ts";
 
 const FARBEN = {
   [B.WASSER]: [40, 90, 200],

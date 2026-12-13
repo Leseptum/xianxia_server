@@ -1,13 +1,13 @@
 import * as Phaser from "phaser";
 import { CONFIG } from "../config";
-import type { Npc as NpcRow, Player as PlayerRow } from "../module_bindings/types";
+import type { Npc as NpcRow, Player as PlayerRow } from "@xianxia/gemeinsam/module_bindings/types";
 import type { GameClient } from "../net/GameClient";
 import type { WorldSession } from "../net/WorldSession";
 import { directionFromKeys } from "../logic/movement";
 import { pinchZoom, startZoom, TouchSteuerung } from "../logic/touch";
 import { chebyshev, npcBewegungMs } from "../logic/interpolation";
 import { mapBounds, tileToWorld, type TileMetrics, type Point } from "../logic/projection";
-import { NPC_ART_MENSCH, NPC_ART_NAMES, NPC_FARBEN, menschTitel } from "../npc";
+import { NPC_ART_MENSCH, NPC_ART_NAMES, NPC_FARBEN, menschTitel } from "@xianxia/gemeinsam/npc";
 import { createGround, type Ground } from "../view/ground";
 import { EntityView, type EntityStyle } from "../view/EntityView";
 import { TEXTURES } from "../view/textures";

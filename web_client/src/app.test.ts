@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clamp, toPlayerState } from "./app";
-import type { Player as PlayerRow } from "./module_bindings/types";
+import type { Player as PlayerRow } from "@xianxia/gemeinsam/module_bindings/types";
 
 // Deliberately not testing isWalkable/update/render/boot or anything else that
 // reads app.ts's module-level `game`/`connection` state - that needs a live

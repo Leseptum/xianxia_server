@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Black-box test for map creation/deletion (spacetimedb/Reducer/Karten.cs KarteSpeichern/KarteLoeschen):
-//   1. a map generated with web_client/src/kartengenerator.ts (as the editor preview does) is
+//   1. a map generated with gemeinsam/src/kartengenerator.ts (as the editor preview does) is
 //      sent as bytes over an SDK connection (~320 KB reducer argument);
 //   2. world_meta carries the parameters, every world_tile matches the sent bytes, no NPCs (maps start empty);
 //   3. invalid data (wrong length, unknown biome) and deleting the standard map are rejected;
@@ -24,13 +24,13 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const sdkPath = join(__dirname, "..", "web_client", "node_modules", "spacetimedb", "dist", "index.mjs");
+const sdkPath = join(__dirname, "..", "node_modules", "spacetimedb", "dist", "index.mjs");
 const {
   DbConnectionImpl, DbConnectionBuilder, SubscriptionBuilderImpl, t, schema, reducerSchema,
   reducers: reducersHelper, procedures: proceduresHelper,
 } = await import(sdkPath);
 const { karteGenerieren, STANDARD_PARAMETER, BYTES_PRO_KACHEL, KARTE_BREITE, KARTE_HOEHE } =
-  await import(join(__dirname, "..", "web_client", "src", "kartengenerator.ts"));
+  await import(join(__dirname, "..", "gemeinsam", "src", "kartengenerator.ts"));
 
 const WS_URI = process.argv[2] ?? "ws://localhost:3000";
 const HTTP_URI = WS_URI.replace(/^ws/, "http");
