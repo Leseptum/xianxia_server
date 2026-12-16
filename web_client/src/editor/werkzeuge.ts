@@ -1,4 +1,4 @@
-// Werkzeug-Tabs, Terrain-/NPC-Paletten, Zoom-/Folgen-/Bau-Linien-Bedienelemente.
+// Werkzeug-Tabs, Terrain-/NPC-Paletten, Zoom-/Folgen-/Bau-Linien-/Erwachte-/Herrschafts-Bedienelemente.
 import { NPC_ART_NAMES } from "@xianxia/gemeinsam/npc";
 import { bodenColorCss } from "@xianxia/gemeinsam/world";
 import { setFollow } from "./auswahl";
@@ -7,7 +7,7 @@ import { kontrast, NPC_ART_FARBEN } from "./editorInfo";
 import { refreshInfoPanel } from "./infoPanel";
 import { setScale } from "./kamera";
 import { BODEN_NAMES, istBauBoden } from "./konstanten";
-import { type BauLinien, ed, type Pinsel, scheduleRender, type Tool, TOOLS } from "./zustand";
+import { type BauLinien, ed, ERWACHTEN_ANSICHTEN, type ErwachtenAnsicht, type HerrschaftsAnsicht, type Pinsel, scheduleRender, type Tool, TOOLS } from "./zustand";
 
 export function buildPalette(): void {
   const palette = document.getElementById("boden-palette")!;
@@ -93,6 +93,36 @@ export function bindZoomControls(): void {
   linienSelect.addEventListener("change", () => {
     ed.bauLinien = linienSelect.value as BauLinien;
     localStorage.setItem("editor.bauLinien", ed.bauLinien);
+    scheduleRender();
+  });
+}
+
+const ERWACHTE_TEXT: Record<ErwachtenAnsicht, string> = {
+  ringe: "Erwachte: Ringe",
+  hervorheben: "Erwachte: hervorgehoben",
+  aus: "Erwachte: aus",
+};
+
+/** Knopf "Erwachte" (schaltet Ringe -> hervorheben -> aus durch) und Auswahl "Herrschaften". */
+export function bindAnsichtControls(): void {
+  const knopf = document.getElementById("erwachte-knopf") as HTMLButtonElement;
+  const zeigen = () => {
+    knopf.textContent = ERWACHTE_TEXT[ed.erwachte];
+    knopf.classList.toggle("selected", ed.erwachte === "hervorheben");
+  };
+  zeigen();
+  knopf.addEventListener("click", () => {
+    ed.erwachte = ERWACHTEN_ANSICHTEN[(ERWACHTEN_ANSICHTEN.indexOf(ed.erwachte) + 1) % ERWACHTEN_ANSICHTEN.length];
+    localStorage.setItem("editor.erwachte", ed.erwachte);
+    zeigen();
+    scheduleRender();
+  });
+
+  const herrschaften = document.getElementById("herrschaften-ansicht") as HTMLSelectElement;
+  herrschaften.value = ed.herrschaften;
+  herrschaften.addEventListener("change", () => {
+    ed.herrschaften = herrschaften.value as HerrschaftsAnsicht;
+    localStorage.setItem("editor.herrschaften", ed.herrschaften);
     scheduleRender();
   });
 }

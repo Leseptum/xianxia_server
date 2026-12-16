@@ -50,14 +50,15 @@ public static class Baue
         ulong gid = k.Zustand[i].GruppeId;
         if (gid == 0 || p.Wurfgroesse == 0 || p.BauAbstand <= 0 || k.Baue.ContainsKey(gid)) return false;
 
-        // Familie einer Herrschaft: dichter bauen, gesucht wird um das Langhaus des Herrschers (Herrschaft.cs).
+        // Familie einer Herrschaft: dichter bauen, gesucht wird um ein zufälliges Langhaus der Herrschaft (Herrschaft.cs).
         var pb = p;
-        int mx = n.PosX, my = n.PosY;
-        HerrschaftsBauplatz(k, gid, ref pb, ref mx, ref my);
+        HerrschaftsAbstand(k, gid, ref pb);
 
         var bauziele = k.Sp.Bauziele;
         if (!bauziele.TryGetValue(gid, out var ziel) || ziel.BisUs <= jetzt)
         {
+            int mx = n.PosX, my = n.PosY;
+            HerrschaftsSuchmitte(k, gid, ref mx, ref my);
             int besteX = -1, besteY = -1, besteDistanz = int.MaxValue;
             if (BauplatzFrei(k.Boeden, n.PosX, n.PosY, pb)) { besteX = n.PosX; besteY = n.PosY; besteDistanz = Cheb(mx, my, n.PosX, n.PosY); }
             int radius = Math.Max(3 * pb.BauAbstand, 16);

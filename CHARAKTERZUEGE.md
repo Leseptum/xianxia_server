@@ -37,8 +37,11 @@ Entwurf, wird Typ für Typ mit dem Nutzer festgelegt (seit 11.12.2026). Quelle d
 | 3 | **Größere Familien**: Familien seiner Herrschaft teilen sich erst bei 10 statt 7 Mitgliedern. |
 | 10 | Gebäude **Halle**: **Dorfmitte** – Familien ohne Langhaus in der Nähe siedeln bevorzugt um die Halle, neue Familien seiner Herrschaft bauen dort. **Mehr Reichweite** – von der Halle aus fordert und beherrscht er Familien in größerem Umkreis. |
 
-- **Nachfolge**: stirbt er, übernimmt das Mitglied seiner Herrschaft mit der höchsten Stufe (auch ohne
-  Herrscher-Zug); gibt es niemanden, zerfällt die Herrschaft in freie Familien.
+- **Nachfolge**: stirbt er, übernimmt ein Mitglied seiner Herrschaft mit Herrscher-Zug (das mit der höchsten Stufe),
+  sonst das Mitglied mit der höchsten Stufe (auch ohne Herrscher-Zug); gibt es niemanden, zerfällt die Herrschaft in
+  freie Familien. Der Vorrang des Zugs ist eine Nutzerentscheidung vom 13.12.2026: nach der Stufe allein regierten auf
+  Karte 2 nach einem Tag 160 von 161 Herrschern ohne Zug, 219 Menschen mit Herrscher-Zug dienten als Vasallen, und es
+  gab keine Eroberungen mehr.
 - Braucht eine Ebene über der Familie: **Herrschaft** (Herrscher + Familien), neu und klein, nicht die alten Sippen.
 
 Entschieden (Nutzer, 12.12.2026):
@@ -46,7 +49,12 @@ Entschieden (Nutzer, 12.12.2026):
   (3 × Langhaus-Abstand) von irgendeinem Langhaus seiner Herrschaft entfernt ist.
 - **Sieg**: das Oberhaupt ist tot (Kampf bis zum Tod; durch ihn oder seine Leute). War es selbst Herrscher, geht dessen
   **ganze Herrschaft** über.
-- **Für die Familien**: sie **verteidigen einander**, neue Familien **siedeln beim Herrscher** (um sein Langhaus), und
+- **Die Familie kämpft mit** (Nutzer, 15.12.2026): fordert der Herrscher heraus, greifen die satten Mitglieder seiner
+  eigenen Familie in 12 Feldern um ihn das Oberhaupt mit an, solange er selbst satt ist. Vasallenfamilien helfen nur
+  beim Verteidigen. Die Nachfolge bleibt beim Tod des Herrschers (Herrscher-Zug aus der ganzen Herrschaft vor Stufe);
+  kein Abtreten und kein Putsch gegen einen Herrscher ohne Zug (Nutzer, 15.12.2026).
+- **Für die Familien**: sie **verteidigen einander**, neue Familien **siedeln beim Herrscher** (um sein Langhaus; seit 13.12.2026 um ein zufälliges Langhaus der
+  Herrschaft, weil der Kreis um das Herrscher-Langhaus bald voll war und die Gebiete nur noch nach innen wuchsen), und
   jeder Sammler zahlt **Qi-Tribut** (10 % seines Qi alle 5 Spielminuten).
 - Annahmen bei der Umsetzung: Oberhaupt = regierender Herrscher, sonst Mitglied mit Herrscher-Zug, sonst Gründer, sonst
   höchste Stufe; nur regierende Herrscher fordern heraus (ein beherrschter Herrscher dient); ein Nachfolger ohne

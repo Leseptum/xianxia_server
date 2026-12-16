@@ -22,7 +22,7 @@ public enum Aktion : byte
     QiSpenden        = 15, // geht zu einem Menschen ohne Sammelfähigkeit und spendet ihm Qi
     Heilen           = 16, // Fürsorger heilt einen verletzten Menschen mit Qi (Charakterzuege.cs)
     KampfSammeln     = 17, // Gruppe kämpft, Feind außer Reichweite: rückt zur Gruppenmitte auf (KampfSammeln)
-    Herausfordern    = 18, // Herrscher fordert das Oberhaupt einer fremden Familie heraus (Herrschaft.cs)
+    Herausfordern    = 18, // Herrscher fordert das Oberhaupt einer fremden Familie heraus, seine Familie kämpft mit (Herrschaft.cs)
 }
 
 public enum Ausdauer : byte

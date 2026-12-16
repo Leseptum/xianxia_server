@@ -13,6 +13,19 @@ export const TOOLS: Tool[] = ["info", "terrain", "npc", "player"];
 /** Linien von jedem Tier zum Bau seiner Gruppe: nur Wölfe (Standard), nur Menschen, alle oder aus. */
 export type BauLinien = "woelfe" | "menschen" | "alle" | "aus";
 
+/** Ringe um Qi-begabte/erwachte Menschen (Standard), aus, oder nur Erwachte hervorheben (alle anderen blass).
+ *  Reihenfolge = Reihenfolge des Knopfs: der erste Klick schaltet die Ringe ab (auf Karten, wo fast alle erwacht sind). */
+export type ErwachtenAnsicht = "ringe" | "aus" | "hervorheben";
+export const ERWACHTEN_ANSICHTEN: ErwachtenAnsicht[] = ["ringe", "aus", "hervorheben"];
+
+/** Herrschaftsgebiete auf der Karte: aus, alle Herrschaften oder nur die mit mindestens 2 Familien. */
+export type HerrschaftsAnsicht = "aus" | "alle" | "mehrere";
+
+function gespeichert<T extends string>(schluessel: string, erlaubt: readonly T[], standard: T): T {
+  const wert = localStorage.getItem(schluessel) as T | null;
+  return wert !== null && erlaubt.includes(wert) ? wert : standard;
+}
+
 export const ed = {
   connection: null as DbConnection | null,
 
@@ -30,6 +43,8 @@ export const ed = {
   hoverPlayerId: null as bigint | null,
   followSelection: false,
   bauLinien: (localStorage.getItem("editor.bauLinien") as BauLinien | null) ?? "woelfe",
+  erwachte: gespeichert<ErwachtenAnsicht>("editor.erwachte", ERWACHTEN_ANSICHTEN, "ringe"),
+  herrschaften: gespeichert<HerrschaftsAnsicht>("editor.herrschaften", ["aus", "alle", "mehrere"], "aus"),
 
   worldGrid: null as WorldGrid | null,
   canvas: null as HTMLCanvasElement | null,

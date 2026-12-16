@@ -70,6 +70,7 @@ public sealed class KartenZustand
     public HashSet<ulong> LehenGeloescht = new();
     public Dictionary<ulong, int> Oberhaupt = new();       // Familie -> Index ihres Oberhaupts
     public Dictionary<ulong, ulong> Herausgefordert = new(); // Oberhaupt (NpcId) -> herausfordernder Herrscher
+    public Dictionary<ulong, List<(short X, short Y)>>? HerrschaftsHaeuser; // Herrscher -> Langhäuser, bei Bedarf (HerrschaftsSuchmitte)
 
     // Kartenzustand ohne NPCs (Statistik einer leer gewordenen Karte).
     public static KartenZustand Leer(uint mapId, SimSpeicher sp) => new KartenZustand { MapId = mapId, Sp = sp };

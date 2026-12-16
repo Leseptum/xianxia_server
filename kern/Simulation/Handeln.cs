@@ -2,7 +2,7 @@ namespace Xianxia.Simulation;
 
 // Ein Entscheidungsschritt pro NPC und Tick, in fester Priorität: Alarm (auch Held, Herrschaft) -> kämpfende
 // Gruppe: zusammenrücken -> Bedrohung fliehen -> hungrig jagen -> Rudeljagd -> hungrig Kräuter fressen/suchen
-// -> Streifzug -> Bausuche -> zum Bau (paarungsbereit) -> herausfordern (Herrscher) -> Qi spenden ->
+// -> Streifzug -> Bausuche -> zum Bau (paarungsbereit) -> herausfordern (Herrscher, seine Familie kämpft mit) -> Qi spenden ->
 // Zusammenhalt -> heilen -> Leerlauf der Charakterzüge -> meditieren -> mit WanderChance wandern.
 // Jeder Zweig setzt k.Aktionen[i] (Einblick, Statistik) - ein neuer Zweig braucht eine neue Aktion.
 public static class Handeln
@@ -106,8 +106,10 @@ public static class Handeln
         if (ZumBau(k, i, p, jetzt)) { k.Aktionen[i] = (byte)Aktion.ZumBau; return; }
         m.Schritt("zumbau");
 
-        // Regierender Herrscher: Oberhäupter fremder Familien in Reichweite herausfordern (Herrschaft.cs).
+        // Regierender Herrscher: Oberhäupter fremder Familien in Reichweite herausfordern (Herrschaft.cs); seine
+        // Familie kämpft mit.
         if (Herausfordern(k, i, hungrig, jetzt)) return;
+        if (HerausforderungFolgen(k, i, hungrig, jetzt)) return;
 
         // Sammelfähige Menschen mit genug Qi gehen zu einem Empfänger und spenden (Kultivierung.cs) - vor dem
         // Zusammenhalt, sonst zöge der den Spender unterwegs zurück.

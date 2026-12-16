@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { aufloesen, quellenLesen, zyklus } from "@xianxia/gemeinsam/importe";
 
 const quellen = quellenLesen(dirname(fileURLToPath(import.meta.url)));
-const REIN = ["editor/editorInfo.ts", "editor/kartenVorschau.ts", "editor/bedienung.ts", "editor/konstanten.ts"];
+const REIN = ["editor/editorInfo.ts", "editor/kartenVorschau.ts", "editor/bedienung.ts", "editor/konstanten.ts", "editor/herrschaftsKarte.ts"];
 
 function ziele(datei: string): string[] {
   return quellen.find((q) => q.datei === datei)!.importe.map((i) => aufloesen(datei, i));

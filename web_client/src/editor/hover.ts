@@ -1,5 +1,6 @@
 // Hover-Zeile unter der Karte und Tooltip neben dem Mauszeiger.
 import { bauBewohner } from "./abfragen";
+import { herrschaftAn } from "./herrschaften";
 import { npcTipHtml, playerTipHtml } from "./infoHtml";
 import { pickNpc, pickPlayer, tileFromEvent } from "./kamera";
 import { BIOM_NAMES, BODEN_NAMES, istBauBoden } from "./konstanten";
@@ -26,6 +27,8 @@ export function updateHover(): void {
     text += ` - ${BODEN_NAMES[t.boden] ?? `Boden ${t.boden}`} (Biom ${BIOM_NAMES[t.biom] ?? t.biom}) | Kräuter ${t.kraeuter}, Spirit Stones ${t.spiritStones}, Holz ${t.holz}, Erz ${t.erz}`;
     if (istBauBoden(t.boden)) text += ` | ${bauBewohner(tile.x, tile.y)}`;
   }
+  const herrschaft = herrschaftAn(tile.x, tile.y);
+  if (herrschaft) text += ` | ${herrschaft}`;
   line.textContent = text;
 
   const npc = pickNpc(ed.lastMouse);

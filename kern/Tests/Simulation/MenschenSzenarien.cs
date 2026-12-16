@@ -194,6 +194,42 @@ public class HerrschaftSzenarien
     }
 
     [Fact]
+    public void Die_Familie_des_Herrschers_kaempft_in_der_Herausforderung_mit()
+    {
+        var (t, r, h) = ZweiFamilien();
+        var m = t.Npc(NpcArt.Mensch, 101, 100, gruppe: r);   // Familienmitglied neben dem Herrscher
+        var fern = t.Npc(NpcArt.Mensch, 60, 100, gruppe: r);  // zu weit weg
+        var k = t.Laden()!;
+        int ir = k.IndexVonId[r], ih = k.IndexVonId[h], im = k.IndexVonId[m], ife = k.IndexVonId[fern];
+        Assert.True(Herrschaft.Herausfordern(k, ir, hungrig: false, t.Jetzt));
+        Assert.False(Herrschaft.HerausforderungFolgen(k, ife, hungrig: false, t.Jetzt));
+        Assert.False(Herrschaft.HerausforderungFolgen(k, im, hungrig: true, t.Jetzt));
+        int vorher = TestKarte.Abstand(k.Npcs[im], k.Npcs[ih]);
+        Assert.True(Herrschaft.HerausforderungFolgen(k, im, hungrig: false, t.Jetzt));
+        Assert.Equal((byte)Aktion.Herausfordern, k.Aktionen[im]);
+        Assert.True(TestKarte.Abstand(k.Npcs[im], k.Npcs[ih]) < vorher); // läuft zum Oberhaupt
+
+        // Das Mitglied steht am Oberhaupt und schlägt zu, bis es fällt: die Familie gehört dem Herrscher.
+        k.Npcs[im].PosX = (short)(k.Npcs[ih].PosX - 1); k.Npcs[im].PosY = k.Npcs[ih].PosY;
+        while (!k.Tot[ih]) Assert.True(Herrschaft.HerausforderungFolgen(k, im, hungrig: false, t.Jetzt));
+        Assert.Equal(r, k.LehenVon[h]);
+        Assert.Equal(1, t.Sp.HerrschaftsZaehler[TestKarte.MAP].Siege);
+        Assert.False(Herrschaft.HerausforderungFolgen(k, im, hungrig: false, t.Jetzt)); // vorbei
+    }
+
+    [Fact]
+    public void Hungriger_Herrscher_die_Familie_kaempft_nicht_allein_weiter()
+    {
+        var (t, r, h) = ZweiFamilien();
+        var m = t.Npc(NpcArt.Mensch, 101, 100, gruppe: r);
+        var k = t.Laden()!;
+        int ir = k.IndexVonId[r], im = k.IndexVonId[m];
+        Assert.True(Herrschaft.Herausfordern(k, ir, hungrig: false, t.Jetzt));
+        k.Zustand[ir].LetzteMahlzeitUs = t.Jetzt - 100_000 * SimZeit.US_PRO_S; // Herrscher hungrig
+        Assert.False(Herrschaft.HerausforderungFolgen(k, im, hungrig: false, t.Jetzt));
+    }
+
+    [Fact]
     public void Stirbt_der_Herrscher_folgt_das_Mitglied_mit_der_hoechsten_Stufe()
     {
         var t = new TestKarte();
@@ -207,6 +243,55 @@ public class HerrschaftSzenarien
         Assert.Equal(stark, t.Welt.Lehen[r]);
         Assert.True(t.Lebt(schwach));
         Assert.Equal(1, t.Sp.HerrschaftsZaehler[TestKarte.MAP].Nachfolgen);
+    }
+
+    [Fact]
+    public void Bei_der_Nachfolge_geht_der_Herrscher_Zug_vor_der_Stufe()
+    {
+        var t = new TestKarte();
+        var r = t.Npc(NpcArt.Mensch, 100, 100, gruendet: true);
+        var stark = t.Npc(NpcArt.Mensch, 101, 100, gruppe: r);
+        var vasall = t.Npc(NpcArt.Mensch, 120, 100, gruendet: true); // Oberhaupt einer beherrschten Familie
+        var erbe = t.Npc(NpcArt.Mensch, 121, 100, gruppe: vasall);
+        t.Kult(stark, q => q with { Stufe = 5, Charakterzug = (byte)Charakterzug.Weiser, QiMaximum = Kultivierung.QiMaximumFuerStufe(5) });
+        t.Kult(erbe, q => q with { Stufe = 1, Charakterzug = (byte)Charakterzug.Herrscher, QiMaximum = Kultivierung.QiMaximumFuerStufe(1) });
+        t.Welt.Lehen[r] = r;
+        t.Welt.Lehen[vasall] = r;
+        NpcLeben.NpcEntfernen(t.Welt, t.Sp, r); // Herrscher tot
+        t.Ticken();
+        Assert.Equal(erbe, t.Welt.Lehen[r]);     // der Herrscher-Zug erbt, nicht die höhere Stufe
+        Assert.Equal(erbe, t.Welt.Lehen[vasall]);
+        Assert.True(t.Lebt(stark));
+    }
+
+    [Fact]
+    public void Familien_einer_Herrschaft_siedeln_auch_bei_fernen_Langhaeusern()
+    {
+        // Um das Langhaus des Herrschers ist kein Gras mehr frei, nur um das ferne Langhaus eines Vasallen.
+        var t = new TestKarte(Boden.Waldboden);
+        var r = t.Npc(NpcArt.Mensch, 100, 101, gruendet: true);
+        var v = t.Npc(NpcArt.Mensch, 50, 101, gruendet: true);
+        var neu = t.Npc(NpcArt.Mensch, 75, 101, gruendet: true);
+        t.Kult(r, q => q with { Stufe = 1, Charakterzug = (byte)Charakterzug.Herrscher, QiMaximum = Kultivierung.QiMaximumFuerStufe(1) });
+        t.Rechteck(40, 90, 60, 110, Boden.Gras);
+        t.Rechteck(100, 100, 101, 100, Boden.Langhaus);
+        t.Rechteck(50, 100, 51, 100, Boden.Langhaus);
+        t.Welt.BauEinfuegen(new BauDaten { GruppeId = r, MapId = TestKarte.MAP, Art = (byte)NpcArt.Mensch, X = 100, Y = 100 });
+        t.Welt.BauEinfuegen(new BauDaten { GruppeId = v, MapId = TestKarte.MAP, Art = (byte)NpcArt.Mensch, X = 50, Y = 100 });
+        t.Welt.Lehen[r] = r; t.Welt.Lehen[v] = r; t.Welt.Lehen[neu] = r;
+        var k = t.Laden()!;
+        int i = k.IndexVonId[neu];
+        var p = Arten.NPC_VERHALTEN[(int)NpcArt.Mensch];
+        long jetzt = t.Jetzt;
+        for (int versuch = 0; versuch < 20 && !(t.Sp.Bauziele.TryGetValue(neu, out var z) && z.X >= 0); versuch++)
+        {
+            Baue.BauSuchen(k, i, p, jetzt);
+            jetzt += (Regeln.BAUSUCHE_PAUSE_S + 1) * SimZeit.US_PRO_S;
+        }
+        var ziel = t.Sp.Bauziele[neu];
+        Assert.True(ziel.X >= 0, "kein Bauplatz gefunden");
+        Assert.True(Karte.Cheb(50, 100, ziel.X, ziel.Y) <= 16);   // beim Vasallen-Langhaus gesucht
+        Assert.True(Karte.Cheb(50, 100, ziel.X, ziel.Y) >= 5);    // mit dem Herrschafts-Abstand (Stufe 1: 5)
     }
 
     [Fact]

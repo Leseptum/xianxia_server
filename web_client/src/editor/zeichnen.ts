@@ -1,7 +1,8 @@
-// Zeichnet die Karte: Gelände (Minimap-Raster), Bau-Linien, Auswahl, NPCs, Spieler.
+// Zeichnet die Karte: Gelände (Minimap-Raster), Herrschaftsgebiete, Bau-Linien, Auswahl, NPCs, Spieler.
 import { kannSammeln, NPC_ART_MENSCH, NPC_ART_NAMES } from "@xianxia/gemeinsam/npc";
 import { baueDerKarte, ownEinblick, selectionPosition } from "./abfragen";
 import { type Form, kontrast, NPC_FORM, npcFarbe, SPIELER_FARBE, SPIELER_FORM } from "./editorInfo";
+import { drawHerrschaften } from "./herrschaften";
 import { updateHover } from "./hover";
 import { centerOn } from "./kamera";
 import { BAU_BREITE, RING_ERWACHT, RING_QI_BEGABT } from "./konstanten";
@@ -17,6 +18,7 @@ export function render(): void {
 
   ed.ctx.imageSmoothingEnabled = false;
   ed.ctx.drawImage(ed.worldGrid.minimapCanvas, 0, 0, ed.worldGrid.breite, ed.worldGrid.hoehe, 0, 0, ed.canvas.width, ed.canvas.height);
+  drawHerrschaften();
   drawBauLinien();
   drawSelectionOverlay();
   drawNpcs();
@@ -60,31 +62,45 @@ function drawBauLinien(): void {
   }
 }
 
+/** NPCs als Figuren in Artfarbe; Menschen mit Qi-Ring je nach ed.erwachte (Ringe / nur Erwachte hervorheben / aus). */
 function drawNpcs(): void {
   const radius = Math.max(ed.scale / 2 - 1, 2);
+  const c = ed.ctx!;
+  const grundAlpha = ed.herrschaften === "aus" ? 1 : 0.45;
   for (const npc of ed.connection!.db.npc.iter()) {
     if (npc.mapId !== ed.currentMapId) continue;
     const px = npc.posX * ed.scale + ed.scale / 2;
     const py = npc.posY * ed.scale + ed.scale / 2;
     const selected = npc.npcId === ed.selectedNpcId;
+    const k = npc.art === NPC_ART_MENSCH && ed.erwachte !== "aus" ? ed.connection!.db.kultivierung.NpcId.find(npc.npcId) : undefined;
+    const erwacht = !!k && k.stufe >= 1;
+    // Hervorheben: alles außer Erwachten (und der Auswahl) blass, damit die wenigen Erwachten auffallen;
+    // bei eingeblendeten Herrschaften alle NPCs halb durchsichtig, sonst verdecken die Dörfer ihre Gebiete.
+    const blass = ed.erwachte === "hervorheben" && !erwacht && !selected;
+    c.globalAlpha = blass ? 0.25 : selected ? 1 : grundAlpha;
     const farbe = npcFarbe(npc.art);
     formPfad(NPC_FORM, px, py, selected ? radius + 1 : radius);
-    ed.ctx!.fillStyle = farbe;
-    ed.ctx!.fill();
-    ed.ctx!.lineWidth = selected ? 2 : 1;
-    ed.ctx!.strokeStyle = selected ? "#fff" : npc.npcId === ed.hoverNpcId ? "#ffe680" : kontrast(farbe) === "#000000" ? "#000" : "#bbb";
-    ed.ctx!.stroke();
-    if (npc.art === NPC_ART_MENSCH) {
-      const k = ed.connection!.db.kultivierung.NpcId.find(npc.npcId);
-      if (k && kannSammeln(k)) {
-        // Gold = erwacht (Stufe 1+), hellblau = Qi-begabt geboren, noch nicht aufgestiegen.
-        formPfad(NPC_FORM, px, py, (selected ? radius + 1 : radius) + 2);
-        ed.ctx!.lineWidth = 2;
-        ed.ctx!.strokeStyle = k.stufe >= 1 ? RING_ERWACHT : RING_QI_BEGABT;
-        ed.ctx!.stroke();
+    c.fillStyle = farbe;
+    c.fill();
+    c.lineWidth = selected ? 2 : 1;
+    c.strokeStyle = selected ? "#fff" : npc.npcId === ed.hoverNpcId ? "#ffe680" : kontrast(farbe) === "#000000" ? "#000" : "#bbb";
+    c.stroke();
+    if (k && kannSammeln(k) && (erwacht || ed.erwachte === "ringe")) {
+      // Gold = erwacht (Stufe 1+), hellblau = Qi-begabt geboren, noch nicht aufgestiegen.
+      const r = (selected ? radius + 1 : radius) + 2;
+      if (ed.erwachte === "hervorheben") {
+        formPfad(NPC_FORM, px, py, r + 1); // dunkle Kontur, damit Gold auch auf Sand/Schnee absticht
+        c.lineWidth = 4;
+        c.strokeStyle = "#000";
+        c.stroke();
       }
+      formPfad(NPC_FORM, px, py, ed.erwachte === "hervorheben" ? r + 1 : r);
+      c.lineWidth = 2;
+      c.strokeStyle = erwacht ? RING_ERWACHT : RING_QI_BEGABT;
+      c.stroke();
     }
   }
+  c.globalAlpha = 1;
 }
 
 /** Legt den Pfad einer Figur um (px, py) mit "Radius" r an (Kreis, Dreieck). */

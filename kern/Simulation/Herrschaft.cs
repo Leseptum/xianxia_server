@@ -6,14 +6,16 @@ namespace Xianxia.Simulation;
 //     beherrscht) fordert die Oberhäupter anderer Familien heraus - echter Kampf, die Familie wehrt sich über
 //     ihren Alarm. Fällt das Oberhaupt durch ihn oder seine Leute, gehört die Familie zu seiner Herrschaft; war
 //     das Oberhaupt selbst Herrscher, geht dessen ganze Herrschaft über. Ein Jedermann als Oberhaupt fügt sich
-//     ohne Kampf ein.
+//     ohne Kampf ein. Die eigene Familie des Herrschers kämpft mit (HerausforderungFolgen, seit 15.12.2026).
 //   - Reichweite: Familien, deren Langhaus höchstens HERRSCHAFT_REICHWEITE von irgendeinem Langhaus seiner
 //     Herrschaft entfernt ist - sie wächst mit jeder annektierten Familie.
-//   - Für die Familien der Herrschaft: sie verteidigen einander (HerrschaftsAlarm), neue Familien siedeln beim
-//     Langhaus des Herrschers und dürfen dichter bauen (5/3/2 Felder ab Herrscher-Stufe 1/5/10), ab Stufe 3 teilen
+//   - Für die Familien der Herrschaft: sie verteidigen einander (HerrschaftsAlarm), neue Familien siedeln bei
+//     einem zufälligen Langhaus der Herrschaft und dürfen dichter bauen (5/3/2 Felder ab Herrscher-Stufe 1/5/10), ab Stufe 3 teilen
 //     sie sich erst bei 10 Mitgliedern, und jeder Sammler zahlt Qi-Tribut an den Herrscher.
-//   - Nachfolge: stirbt der Herrscher, übernimmt das Mitglied der Herrschaft mit der höchsten Stufe (auch ohne
-//     Herrscher-Zug, fordert dann aber nicht heraus); gibt es niemanden, zerfällt die Herrschaft.
+//   - Nachfolge: stirbt der Herrscher, übernimmt ein Mitglied der Herrschaft mit Herrscher-Zug (das mit der höchsten
+//     Stufe), sonst das Mitglied mit der höchsten Stufe (fordert dann aber nicht heraus); gibt es niemanden,
+//     zerfällt die Herrschaft. Der Vorrang des Zugs seit 13.12.2026: sonst regierten nach einer Generation fast
+//     nur noch Nachfolger ohne Zug, und die Eroberung schlief ein (1 von 161 Herrschern mit Zug).
 // Die Lehen (Familie -> Herrscher) lädt und speichert das Modul (Tabelle Lehen); hier nur k.LehenVon und die
 // Änderungslisten k.LehenGeaendert/k.LehenGeloescht. Die Halle (Stufe 10) kommt mit dem Gebäudesystem.
 public static class Herrschaft
@@ -27,6 +29,7 @@ public static class Herrschaft
     public const double TRIBUT_ANTEIL           = 0.1; // Anteil seines Qi
     public const byte   HERRSCHAFT_TEILEN_AB    = 10;  // Familiengröße bis zur Teilung ...
     public const byte   GROSSE_FAMILIEN_STUFE   = 3;   // ... ab dieser Herrscher-Stufe
+    public const int    GEFOLGE_RADIUS          = 12;  // so nah am Herrscher muss ein Familienmitglied sein, um mitzukämpfen
 
     // ---------------------------------------------------------------- Aufbau pro Tick
 
@@ -98,17 +101,36 @@ public static class Herrschaft
         return HerrscherStufe(k, herr) >= GROSSE_FAMILIEN_STUFE ? Math.Max(normal, HERRSCHAFT_TEILEN_AB) : normal;
     }
 
-    // Bauplatzsuche einer Familie in einer Herrschaft: dichter bauen (nach der Stufe des Herrschers) und um das
-    // Langhaus des Herrschers herum suchen statt um die eigene Position (zx/zy = Mittelpunkt der Suche).
-    public static void HerrschaftsBauplatz(KartenZustand k, ulong gid, ref NpcVerhalten p, ref int zx, ref int zy)
+    // Bauplatzsuche einer Familie in einer Herrschaft: dichter bauen, nach der Stufe des Herrschers.
+    public static void HerrschaftsAbstand(KartenZustand k, ulong gid, ref NpcVerhalten p)
     {
         if (k.LehenVon.Count == 0 || !k.LehenVon.TryGetValue(gid, out ulong herr)) return;
         byte stufe = HerrscherStufe(k, herr);
         int abstand = stufe >= 10 ? 2 : stufe >= 5 ? 3 : stufe >= 1 ? 5 : p.BauAbstand;
         p.BauAbstand = Math.Min(p.BauAbstand, abstand);
-        if (!k.IndexVonId.TryGetValue(herr, out int hi) || k.Tot[hi]) return;
-        ulong herrGid = k.Zustand[hi].GruppeId;
-        if (herrGid != gid && k.Baue.TryGetValue(herrGid, out var bau)) { zx = bau.X; zy = bau.Y; }
+    }
+
+    // Mittelpunkt einer neuen Bauplatzsuche (zx/zy, sonst die eigene Position): ein zufälliges Langhaus der
+    // Herrschaft. Bis 13.12.2026 immer das des Herrschers - dann war der Suchkreis (16 Felder) bald voll, Familien
+    // blieben ohne Langhaus und Nachwuchs, und die Gebiete wuchsen nur nach innen (Karte 2: bei 69 von 144
+    // Herrschaften kein freier Platz mehr im Kreis, obwohl weiter außen noch Gras frei war). So siedeln sie auch an
+    // den Rändern, und die Herrschaft wächst mit. Nur bei einer neuen Suche aufrufen (nicht jeden Tick).
+    public static void HerrschaftsSuchmitte(KartenZustand k, ulong gid, ref int zx, ref int zy)
+    {
+        if (k.LehenVon.Count == 0 || !k.LehenVon.TryGetValue(gid, out ulong herr)) return;
+        if (k.HerrschaftsHaeuser == null)
+        {
+            k.HerrschaftsHaeuser = new();
+            foreach (var (familie, r) in k.LehenVon)
+            {
+                if (!k.Baue.TryGetValue(familie, out var bau)) continue;
+                if (!k.HerrschaftsHaeuser.TryGetValue(r, out var liste)) k.HerrschaftsHaeuser[r] = liste = new();
+                liste.Add((bau.X, bau.Y));
+            }
+        }
+        if (!k.HerrschaftsHaeuser.TryGetValue(herr, out var haeuser) || haeuser.Count == 0) return;
+        var h = haeuser[k.Rng.Next(haeuser.Count)];
+        zx = h.X; zy = h.Y;
     }
 
     // ---------------------------------------------------------------- Verhalten (aus NpcHandeln)
@@ -175,6 +197,37 @@ public static class Herrschaft
                 Annektieren(k, id, familie, kopf, kampflos: true);
             return true;
         }
+        ZielAngreifenWennNah(k, i, new Ziel { Gefunden = true, X = ko.PosX, Y = ko.PosY, NpcIndex = kopf, SpielerIndex = -1 }, jetzt);
+        return true;
+    }
+
+    // Mitglied der eigenen Familie eines Herrschers, der gerade ein Oberhaupt herausfordert: läuft mit und greift das
+    // Oberhaupt an (Nutzer, 15.12.2026 - vorher kämpfte der Herrscher allein gegen die ganze verteidigende Familie, und
+    // seine Familie griff erst ein, wenn er selbst getroffen war, und dann gegen den Angreifer, nicht das Oberhaupt).
+    // Nur satt, nur in GEFOLGE_RADIUS um den Herrscher und nur, solange er selbst satt ist und die Herausforderung
+    // gilt; fällt das Oberhaupt durch ein Mitglied, ist die Familie annektiert (HerausforderungEntschieden). Vasallen-
+    // familien kämpfen nicht mit (sie verteidigen nur, HerrschaftsAlarm). true = Aktion.
+    public static bool HerausforderungFolgen(KartenZustand k, int i, bool hungrig, long jetzt)
+    {
+        if (hungrig || k.Sp.Herausforderungen.Count == 0 || k.LehenVon.Count == 0) return false;
+        ulong gid = k.Zustand[i].GruppeId;
+        if (gid == 0 || !k.LehenVon.TryGetValue(gid, out ulong herr) || herr == k.Npcs[i].NpcId) return false;
+        if (!k.Sp.Herausforderungen.TryGetValue(herr, out var h) || h.BisUs <= jetzt) return false;
+        if (!k.IndexVonId.TryGetValue(herr, out int ih) || k.Tot[ih] || k.Zustand[ih].GruppeId != gid) return false;
+        if (IstHungrig(ProfilVon(k, ih), k.Zustand[ih], jetzt)) return false; // Herrscher isst gerade: Kampf ruht
+        if (!k.IndexVonId.TryGetValue(h.Kopf, out int kopf) || k.Tot[kopf] || kopf == i) return false;
+        if (!k.Oberhaupt.TryGetValue(h.Familie, out int ok) || ok != kopf) return false;
+        if (k.LehenVon.TryGetValue(h.Familie, out ulong hr) && hr == herr) return false; // schon seine
+        if (Faehig(k, kopf, FAEHIG_PASST_SICH_AN)) return false; // Jedermann fügt sich ohne Kampf
+        if (ProfilVon(k, i).Schaden == 0) return false;
+        var n = k.Npcs[i];
+        var hn = k.Npcs[ih];
+        if (Cheb(n.PosX, n.PosY, hn.PosX, hn.PosY) > GEFOLGE_RADIUS) return false;
+
+        k.Aktionen[i] = (byte)Aktion.Herausfordern;
+        var ko = k.Npcs[kopf];
+        if (Cheb(n.PosX, n.PosY, ko.PosX, ko.PosY) > NPC_ANGRIFF_REICHWEITE)
+            Laufen(k, i, ko.PosX, ko.PosY, weg: false, sprint: true);
         ZielAngreifenWennNah(k, i, new Ziel { Gefunden = true, X = ko.PosX, Y = ko.PosY, NpcIndex = kopf, SpielerIndex = -1 }, jetzt);
         return true;
     }
@@ -293,7 +346,8 @@ public static class Herrschaft
     }
 
     // Ende von OekoKarte: Familien ohne lebendes Mitglied fallen aus ihrer Herrschaft; ist ein Herrscher tot,
-    // übernimmt das Mitglied der Herrschaft mit der höchsten Stufe (bei Gleichstand das älteste), sonst zerfällt sie.
+    // übernimmt ein Mitglied der Herrschaft mit Herrscher-Zug, sonst irgendeines - jeweils das mit der höchsten Stufe
+    // (bei Gleichstand das älteste); ist niemand mehr da, zerfällt sie.
     public static void HerrschaftPflegen(KartenZustand k)
     {
         if (k.LehenVon.Count == 0) return;
@@ -308,15 +362,19 @@ public static class Herrschaft
         foreach (var herr in tote)
         {
             int beste = -1;
+            bool besterHerrscht = false;
             int besteStufe = -1;
             long besteGeburt = long.MaxValue;
             for (int i = 0; i < k.Npcs.Length; i++)
             {
                 if (k.Tot[i] || k.Npcs[i].Art != (byte)NpcArt.Mensch || HerrscherVon(k, i) != herr) continue;
+                bool herrscht = Faehig(k, i, FAEHIG_HERRSCHT);
                 int stufe = k.Qi.TryGetValue(k.Npcs[i].NpcId, out var q) ? q.Stufe : 0;
                 long geburt = k.Zustand[i].GeburtUs;
-                if (stufe < besteStufe || (stufe == besteStufe && geburt >= besteGeburt)) continue;
-                beste = i; besteStufe = stufe; besteGeburt = geburt;
+                if (besterHerrscht && !herrscht) continue;
+                if (herrscht == besterHerrscht
+                    && (stufe < besteStufe || (stufe == besteStufe && geburt >= besteGeburt))) continue;
+                beste = i; besterHerrscht = herrscht; besteStufe = stufe; besteGeburt = geburt;
             }
             var familien = new List<ulong>();
             foreach (var (gid, r) in k.LehenVon) if (r == herr) familien.Add(gid);

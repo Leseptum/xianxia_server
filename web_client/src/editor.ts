@@ -1,8 +1,9 @@
 // Karteneditor (editor.html): Einstieg - Login per Editor-Passwort, Start, Zeilen-Callbacks.
 // Module unter src/editor/, Abhängigkeiten nur nach unten (geprüft in src/architektur.test.ts):
 //   editor.ts -> neueKarte -> karten -> auswahl -> infoPanel -> infoHtml -> abfragen -> zustand
-//   werkzeuge, zeiger -> kamera, hover, auswahl;  zeichnen -> hover -> kamera
-//   simulation, meldungen, konstanten, bedienung (rein), editorInfo (rein), kartenVorschau (rein)
+//   werkzeuge, zeiger -> kamera, hover, auswahl;  zeichnen -> hover -> kamera, herrschaften
+//   herrschaften -> herrschaftsKarte (rein)
+//   simulation, meldungen, konstanten, bedienung (rein), editorInfo (rein), kartenVorschau (rein), herrschaftsKarte (rein)
 // scheduleRender (zustand.ts) ruft den hier angemeldeten Zeichner (zeichnen.ts/render).
 import { connect } from "@xianxia/gemeinsam/connection";
 import { tables } from "@xianxia/gemeinsam/module_bindings";
@@ -15,7 +16,8 @@ import { bindMapControls, karteVerschwunden, refreshMapList, selectMap, subscrib
 import { reportError, setLoginStatus, setStatus } from "./editor/meldungen";
 import { bindKartenVorschau } from "./editor/neueKarte";
 import { bindSimulationControls, refreshKartenPause, refreshSimulation } from "./editor/simulation";
-import { bindResourceInputs, bindToolTabs, bindZoomControls, buildNpcPalette, buildPalette } from "./editor/werkzeuge";
+import { herrschaftenVeraltet } from "./editor/herrschaften";
+import { bindAnsichtControls, bindResourceInputs, bindToolTabs, bindZoomControls, buildNpcPalette, buildPalette } from "./editor/werkzeuge";
 import { render } from "./editor/zeichnen";
 import { bindCanvasEvents } from "./editor/zeiger";
 import { ed, scheduleRender, zeichnerSetzen } from "./editor/zustand";
@@ -33,6 +35,7 @@ async function startEditor(): Promise<void> {
   buildNpcPalette();
   bindToolTabs();
   bindZoomControls();
+  bindAnsichtControls();
   bindCanvasEvents();
   window.addEventListener("resize", updateCanvasRand);
   bindPanelToggle();
@@ -116,10 +119,17 @@ function boot(): void {
         scheduleRender();
       });
 
-      conn.db.bau.onInsert(() => scheduleRender());
+      const herrschaftGeaendert = () => {
+        herrschaftenVeraltet();
+        scheduleRender();
+      };
+      conn.db.bau.onInsert(herrschaftGeaendert);
+      conn.db.bau.onDelete(herrschaftGeaendert);
+      conn.db.lehen.onInsert(herrschaftGeaendert);
+      conn.db.lehen.onUpdate(herrschaftGeaendert);
+      conn.db.lehen.onDelete(herrschaftGeaendert);
       conn.db.kultivierung.onInsert(() => scheduleRender());
       conn.db.kultivierung.onUpdate(() => scheduleRender());
-      conn.db.bau.onDelete(() => scheduleRender());
       conn.db.npc.onInsert(() => scheduleRender());
       conn.db.npc.onUpdate((_ctx, _old, row) => {
         scheduleRender();
