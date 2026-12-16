@@ -14,7 +14,7 @@ public static partial class Module
         public ulong  Version;
         public byte[] Boeden = Array.Empty<byte>();
         public byte[] Kraeuter = Array.Empty<byte>();
-        public byte[] Steine = Array.Empty<byte>(); // Spirit Stones - ändern sich nur im Editor (Version erhöhen)
+        public byte[] Steine = Array.Empty<byte>(); // Spirit Stones - Editor (Version erhöhen) und Magier (TerrainCachePatchen)
     }
     private static readonly Dictionary<uint, TerrainCacheEintrag> TERRAIN_CACHE = new();
 
@@ -61,7 +61,7 @@ public static partial class Module
     // Version ablegen, statt 65.536 Kacheln neu zu laden. Rollt die Transaktion zurück, passt
     // die Version nicht mehr und der nächste Tick lädt komplett neu.
     private static void TerrainAenderungenSpeichern(ReducerContext ctx, KartenZustand k) =>
-        TerrainCachePatchen(ctx, k.MapId, k.BodenAenderungen, k.KraeuterAenderungen);
+        TerrainCachePatchen(ctx, k.MapId, k.BodenAenderungen, k.KraeuterAenderungen, k.SteineAenderungen);
 
     private static void BodenCachePatchen(ReducerContext ctx, uint mapId, List<(int Idx, byte Boden)> aenderungen) =>
         TerrainCachePatchen(ctx, mapId, aenderungen, null);
@@ -70,11 +70,13 @@ public static partial class Module
     // geänderte Array wird kopiert). Jede Biom- oder Kräuteränderung muss hier oder über
     // TerrainVersionErhoehen laufen, sonst sehen die NPC-Ticks veraltetes Gelände.
     private static void TerrainCachePatchen(ReducerContext ctx, uint mapId,
-        List<(int Idx, byte Boden)>? bodenAenderungen, List<(int Idx, byte Menge)>? kraeuterAenderungen)
+        List<(int Idx, byte Boden)>? bodenAenderungen, List<(int Idx, byte Menge)>? kraeuterAenderungen,
+        List<(int Idx, byte Menge)>? steineAenderungen = null)
     {
         bool bodenNeu = bodenAenderungen != null && bodenAenderungen.Count > 0;
         bool kraeuterNeu = kraeuterAenderungen != null && kraeuterAenderungen.Count > 0;
-        if (!bodenNeu && !kraeuterNeu) return;
+        bool steineNeu = steineAenderungen != null && steineAenderungen.Count > 0;
+        if (!bodenNeu && !kraeuterNeu && !steineNeu) return;
         ulong version = TerrainVersionErhoehen(ctx, mapId);
         if (!TERRAIN_CACHE.TryGetValue(mapId, out var e) || e.Version != version - 1) return; // sonst lädt TerrainCache neu
         var boeden = e.Boeden;
@@ -89,6 +91,12 @@ public static partial class Module
             kraeuter = (byte[])kraeuter.Clone();
             foreach (var (idx, menge) in kraeuterAenderungen!) kraeuter[idx] = menge;
         }
-        TERRAIN_CACHE[mapId] = new TerrainCacheEintrag { Version = version, Boeden = boeden, Kraeuter = kraeuter, Steine = e.Steine };
+        var steine = e.Steine;
+        if (steineNeu)
+        {
+            steine = (byte[])steine.Clone();
+            foreach (var (idx, menge) in steineAenderungen!) steine[idx] = menge;
+        }
+        TERRAIN_CACHE[mapId] = new TerrainCacheEintrag { Version = version, Boeden = boeden, Kraeuter = kraeuter, Steine = steine };
     }
 }

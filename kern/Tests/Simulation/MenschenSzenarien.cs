@@ -306,3 +306,341 @@ public class HerrschaftSzenarien
         Assert.False(t.Welt.Lehen.ContainsKey(r));
     }
 }
+
+// Charakterzüge auf höheren Stufen (Phase C, 16.12.2026): je Wirkung ein Szenario, jeweils gegen die Stufe darunter.
+public class HoehereStufenSzenarien
+{
+    private static void Zug(TestKarte t, ulong id, Charakterzug zug, byte stufe, ulong qi = 0) =>
+        t.Kult(id, q => q with { Stufe = stufe, Charakterzug = (byte)zug, QiMaximum = Kultivierung.QiMaximumFuerStufe(stufe), Qi = qi });
+
+    private static void Langhaus(TestKarte t, ulong gid, int x, int y)
+    {
+        t.Rechteck(x, y, x + 1, y, Boden.Langhaus);
+        t.Welt.BauEinfuegen(new BauDaten { GruppeId = gid, MapId = TestKarte.MAP, Art = (byte)NpcArt.Mensch, X = (short)x, Y = (short)y });
+    }
+
+    // Nächster Tick, in dem ImTakt(id, tick, takt) gilt (Ticken zählt die Tick-Nummer vorher hoch).
+    private static KartenZustand TickImTakt(TestKarte t, ulong id, int takt)
+    {
+        while ((id + t.TickNr + 1) % (ulong)takt != 0) t.TickNr++;
+        return t.Ticken()!;
+    }
+
+    // Opfer V wird von A angegriffen (aktiver Alarm); hilft i?
+    private static (TestKarte t, ulong v, ulong a) Ueberfall(int vx)
+    {
+        var t = new TestKarte();
+        var v = t.Npc(NpcArt.Mensch, vx, 100);
+        var a = t.Npc(NpcArt.Mensch, vx + 1, 100);
+        t.Zustand(v, z => z with { FeindNpcId = a, FeindBisUs = t.Jetzt + 10 * SimZeit.US_PRO_S });
+        return (t, v, a);
+    }
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public void Held_ab_Stufe_3_hilft_aus_groesserer_Entfernung(byte stufe, bool hilft)
+    {
+        var (t, _, a) = Ueberfall(110);
+        var held = t.Npc(NpcArt.Mensch, 100, 100); // 10 Felder: über ALARM_RADIUS 8, unter HELD_ALARM_RADIUS 12
+        Zug(t, held, Charakterzug.Held, stufe);
+        var k = t.Laden()!;
+        var ziel = Charakterzuege.HeldenAlarm(k, k.IndexVonId[held], t.Jetzt);
+        Assert.Equal(hilft, ziel.Gefunden);
+        if (hilft) Assert.Equal(k.IndexVonId[a], ziel.NpcIndex);
+    }
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public void Held_ab_Stufe_3_patrouilliert_zwischen_den_Langhaeusern_seiner_Herrschaft(byte stufe, bool patrouilliert)
+    {
+        var t = new TestKarte(kraeuter: 8);
+        var r = t.Npc(NpcArt.Mensch, 100, 99, gruendet: true);
+        var held = t.Npc(NpcArt.Mensch, 101, 99, gruppe: r);
+        var v = t.Npc(NpcArt.Mensch, 140, 99, gruendet: true);
+        Zug(t, held, Charakterzug.Held, stufe);
+        Langhaus(t, r, 100, 100);
+        Langhaus(t, v, 140, 100);
+        t.Welt.Lehen[r] = r; t.Welt.Lehen[v] = r;
+        bool amFernenLanghaus = t.TickenBis(() => Karte.Cheb(t.N(held).PosX, t.N(held).PosY, 140, 100) <= Charakterzuege.PATROUILLE_NAEHE, 400);
+        Assert.Equal(patrouilliert, amFernenLanghaus);
+        Assert.Equal(patrouilliert, t.Sp.KultivierungsZaehler.TryGetValue(TestKarte.MAP, out var z) && z.Patrouillen > 0);
+    }
+
+    [Fact]
+    public void Held_ab_Stufe_5_ermutigt_Menschen_in_der_Naehe()
+    {
+        var (t, _, a) = Ueberfall(110);
+        var held = t.Npc(NpcArt.Mensch, 100, 105);
+        var mutig = t.Npc(NpcArt.Mensch, 104, 103);  // unter der Aura, 6 Felder vom Opfer
+        var fern = t.Npc(NpcArt.Mensch, 113, 107);   // 7 Felder vom Opfer, aber nicht in der Aura
+        Zug(t, held, Charakterzug.Held, 5);
+        var k = t.Laden()!;
+        int im = k.IndexVonId[mutig], ife = k.IndexVonId[fern];
+        Assert.True(Charakterzuege.ProfilVon(k, im).Schaden > Arten.NPC_VERHALTEN[(int)NpcArt.Mensch].Schaden);
+        Assert.Equal(Arten.NPC_VERHALTEN[(int)NpcArt.Mensch].Schaden, Charakterzuege.ProfilVon(k, ife).Schaden);
+        Assert.Equal(k.IndexVonId[a], Charakterzuege.HeldenAlarm(k, im, t.Jetzt).NpcIndex);
+        Assert.False(Charakterzuege.HeldenAlarm(k, ife, t.Jetzt).Gefunden);
+
+        // Auf Stufe 4 gibt es die Aura noch nicht.
+        Zug(t, held, Charakterzug.Held, 4);
+        k = t.Laden()!;
+        Assert.False(Charakterzuege.HeldenAlarm(k, k.IndexVonId[mutig], t.Jetzt).Gefunden);
+    }
+
+    [Fact]
+    public void Wer_beim_Weisen_ab_Stufe_5_erwacht_bekommt_oft_einen_ruhigen_Zug()
+    {
+        int Ruhige(byte weiserStufe)
+        {
+            int ruhig = 0;
+            for (int seed = 1; seed <= 60; seed++)
+            {
+                var t = new TestKarte(seed: seed);
+                var weiser = t.Npc(NpcArt.Mensch, 100, 100);
+                var m = t.Npc(NpcArt.Mensch, 102, 100);
+                Zug(t, weiser, Charakterzug.Weiser, weiserStufe);
+                t.Kult(m, q => q with { Qi = q.QiMaximum });
+                var k = t.Laden()!;
+                Kultivierung.NpcDurchbruch(k, m);
+                var zug = (Charakterzug)k.Qi[m].Charakterzug;
+                if (Array.IndexOf(Charakterzuege.RUHIGE_ZUEGE, zug) >= 0) ruhig++;
+            }
+            return ruhig;
+        }
+        int ohne = Ruhige(4), mit = Ruhige(5);
+        // Erwartet: ohne ~ 3/12 der Erwachten, mit ~ 1/2 + 1/2 · 3/12.
+        Assert.True(mit > ohne + 10, $"ruhige Züge: Stufe 4 {ohne}, Stufe 5 {mit}");
+    }
+
+    [Theory]
+    [InlineData(9, false)]
+    [InlineData(10, true)]
+    public void Weiser_ab_Stufe_10_weckt_die_Begabung_des_Begabtesten_in_Sicht(byte stufe, bool weckt)
+    {
+        var t = new TestKarte(kraeuter: 8);
+        var weiser = t.Npc(NpcArt.Mensch, 100, 100);
+        var schwach = t.Npc(NpcArt.Mensch, 102, 100);
+        var begabt = t.Npc(NpcArt.Mensch, 100, 102);
+        var fern = t.Npc(NpcArt.Mensch, 130, 100);
+        Zug(t, weiser, Charakterzug.Weiser, stufe);
+        t.Kult(schwach, q => q with { Begabung = 30, QiBegabt = false });
+        t.Kult(begabt, q => q with { Begabung = 90, QiBegabt = false });
+        t.Kult(fern, q => q with { Begabung = 100, QiBegabt = false });
+        for (int versuch = 0; versuch < 40 && !t.Welt.Kultivierung[begabt].QiBegabt; versuch++)
+            TickImTakt(t, weiser, Charakterzuege.WECKEN_TAKT);
+        Assert.Equal(weckt, t.Welt.Kultivierung[begabt].QiBegabt);
+        Assert.False(t.Welt.Kultivierung[schwach].QiBegabt);
+        Assert.False(t.Welt.Kultivierung[fern].QiBegabt);
+    }
+
+    [Theory]
+    [InlineData(4, 10, false)]
+    [InlineData(5, 10, true)]
+    [InlineData(5, 0, false)] // ohne Qi: Nahkampf
+    public void Magier_ab_Stufe_5_greift_aus_der_Ferne_mit_Qi_an(byte stufe, int qi, bool fern)
+    {
+        var t = new TestKarte();
+        var magier = t.Npc(NpcArt.Mensch, 100, 100);
+        var feind = t.Npc(NpcArt.Mensch, 103, 100);
+        Zug(t, magier, Charakterzug.Magier, stufe, (ulong)qi);
+        t.Zustand(magier, z => z with { FeindNpcId = feind, FeindBisUs = t.Jetzt + 10 * SimZeit.US_PRO_S });
+        var k = t.Ticken()!;
+        Assert.Equal((byte)Aktion.AlarmAngriff, k.Aktionen[k.IndexVonId[magier]]);
+        Assert.Equal(fern, t.N(magier).PosX == 100);          // bleibt stehen statt heranzulaufen
+        Assert.True(t.N(feind).Hp < Arten.NPC_HP[(int)NpcArt.Mensch]);
+        if (fern)
+        {
+            Assert.Equal((ulong)qi - Charakterzuege.ZAUBER_QI, t.Welt.Kultivierung[magier].Qi);
+            Assert.Equal(1, t.Sp.KultivierungsZaehler[TestKarte.MAP].Fernangriffe);
+        }
+    }
+
+    [Theory]
+    [InlineData(9, 0.6, 0)]
+    [InlineData(10, 0.4, 0)] // zu wenig Qi
+    [InlineData(10, 0.6, 1)]
+    public void Magier_ab_Stufe_10_erschafft_Spirit_Stones(byte stufe, double qiAnteil, int steine)
+    {
+        var t = new TestKarte();
+        var magier = t.Npc(NpcArt.Mensch, 100, 100);
+        ulong max = Kultivierung.QiMaximumFuerStufe(stufe);
+        Zug(t, magier, Charakterzug.Magier, stufe, (ulong)(max * qiAnteil));
+        var cache = t.Welt.Steine; // in TestKarte = Datenbank und Cache in einem
+        var k = TickImTakt(t, magier, Charakterzuege.STEINE_TAKT);
+        int idx = Karte.Index(100, 100);
+        Assert.Equal(steine, t.Welt.Steine[idx]);
+        Assert.Equal(steine, k.Steine[idx]);
+        Assert.Equal(steine, k.SteineAenderungen.Count);
+        if (steine > 0)
+        {
+            Assert.NotSame(cache, k.Steine); // der geteilte Cache wird nicht im Tick verändert
+            Assert.True(t.Welt.Kultivierung[magier].Qi < max * qiAnteil - max * 0.2);
+        }
+    }
+
+    [Fact]
+    public void Magier_erschafft_nicht_mehr_als_STEINE_MAX()
+    {
+        var t = new TestKarte();
+        var magier = t.Npc(NpcArt.Mensch, 100, 100);
+        Zug(t, magier, Charakterzug.Magier, 10, (ulong)(Kultivierung.QiMaximumFuerStufe(10) * 0.9));
+        t.Welt.Steine[Karte.Index(100, 100)] = Charakterzuege.STEINE_MAX;
+        var k = TickImTakt(t, magier, Charakterzuege.STEINE_TAKT);
+        Assert.Empty(k.SteineAenderungen);
+    }
+
+    [Fact]
+    public void Entdecker_ab_Stufe_3_kartiert_fuer_Familie_und_Herrschaft()
+    {
+        var t = new TestKarte();
+        var r = t.Npc(NpcArt.Mensch, 100, 100, gruendet: true);
+        var entdecker = t.Npc(NpcArt.Mensch, 101, 100, gruppe: r);
+        var vasall = t.Npc(NpcArt.Mensch, 120, 100, gruendet: true);
+        var fremd = t.Npc(NpcArt.Mensch, 140, 100, gruendet: true);
+        Zug(t, entdecker, Charakterzug.Entdecker, 3);
+        t.Welt.Lehen[r] = r; t.Welt.Lehen[vasall] = r;
+        var k = t.Laden()!;
+        Assert.True(Charakterzuege.Faehig(k, k.IndexVonId[r], Charakterzuege.FAEHIG_KARTIERT));
+        Assert.True(Charakterzuege.Faehig(k, k.IndexVonId[vasall], Charakterzuege.FAEHIG_KARTIERT));
+        Assert.False(Charakterzuege.Faehig(k, k.IndexVonId[fremd], Charakterzuege.FAEHIG_KARTIERT));
+
+        Zug(t, entdecker, Charakterzug.Entdecker, 2);
+        k = t.Laden()!;
+        Assert.False(Charakterzuege.Faehig(k, k.IndexVonId[r], Charakterzuege.FAEHIG_KARTIERT));
+    }
+
+    [Fact]
+    public void Kartierte_Familien_finden_auf_dem_Streifzug_mehr_Kraeuter()
+    {
+        int Summe(byte entdeckerStufe)
+        {
+            int summe = 0;
+            for (int seed = 1; seed <= 30; seed++)
+            {
+                var t = new TestKarte(seed: seed);
+                var feld = new Random(seed);
+                for (int n = 0; n < 60; n++) t.Setze(100 + feld.Next(-30, 31), 100 + feld.Next(-30, 31), Boden.Gras, 8);
+                var sucher = t.Npc(NpcArt.Mensch, 100, 100, gruendet: true);
+                var entdecker = t.Npc(NpcArt.Mensch, 200, 200, gruppe: sucher);
+                Zug(t, entdecker, Charakterzug.Entdecker, entdeckerStufe);
+                var k = t.Laden()!;
+                int i = k.IndexVonId[sucher];
+                Assert.True(Futter.Streifzug(k, i));
+                summe += Futter.KraeuterUmZiel(k, k.Zustand[i].ZielX, k.Zustand[i].ZielY);
+            }
+            return summe;
+        }
+        int ohne = Summe(2), mit = Summe(3);
+        Assert.True(mit > ohne, $"Kräuter am Streifzugziel: ohne {ohne}, kartiert {mit}");
+    }
+
+    [Fact]
+    public void Entdecker_ab_Stufe_5_fuehrt_die_abgespaltene_Familie_in_neues_Land()
+    {
+        var t = new TestKarte(kraeuter: 8);
+        var f = t.Npc(NpcArt.Mensch, 128, 127, gruendet: true);
+        var entdecker = t.Npc(NpcArt.Mensch, 129, 127, gruppe: f);
+        var andere = new List<ulong>();
+        for (int n = 0; n < 5; n++) andere.Add(t.Npc(NpcArt.Mensch, 124 + n, 126, gruppe: f));
+        Zug(t, entdecker, Charakterzug.Entdecker, 5);
+        Langhaus(t, f, 128, 128);
+        t.Welt.Lehen[f] = f; // die Familie bildet (mit sich selbst) eine Herrschaft
+        var k = t.Laden()!;
+        Gruppen.RudelTeilen(k);
+        t.Speichern(k);
+        Assert.Equal(entdecker, t.Z(entdecker).GruppeId);              // er führt die neue Familie
+        Assert.Equal(3, t.Welt.Zustaende.Values.Count(z => z.GruppeId == entdecker));
+        Assert.True(t.Sp.NeuesLand.ContainsKey(entdecker));
+        Assert.False(t.Welt.Lehen.ContainsKey(entdecker));             // nicht mehr in der Herrschaft
+        Assert.Equal(1, t.Sp.KultivierungsZaehler[TestKarte.MAP].NeuesLand);
+
+        // Sie ziehen umher und siedeln erst weit weg; die Familie bleibt beim Entdecker.
+        var mitglieder = t.Welt.Zustaende.Values.Where(z => z.GruppeId == entdecker).Select(z => z.NpcId).ToList();
+        Assert.True(t.TickenBis(() => t.Welt.Baue.ContainsKey(entdecker), 1500), "kein neues Langhaus");
+        var bau = t.Welt.Baue[entdecker];
+        Assert.True(Karte.Cheb(bau.X, bau.Y, 128, 128) >= 25, $"Langhaus bei ({bau.X},{bau.Y})");
+        foreach (var m in mitglieder.Where(t.Lebt))
+            Assert.True(Karte.Cheb(t.N(m).PosX, t.N(m).PosY, bau.X, bau.Y) <= 8);
+    }
+
+    [Theory]
+    [InlineData(2, 900)]
+    [InlineData(3, 675)]
+    public void Liebender_ab_Stufe_3_verkuerzt_die_Wartezeit_der_Paare_ringsum(byte stufe, int cooldown)
+    {
+        var t = new TestKarte();
+        var liebender = t.Npc(NpcArt.Mensch, 100, 100);
+        var nah = t.Npc(NpcArt.Mensch, 102, 100);
+        var fern = t.Npc(NpcArt.Mensch, 120, 100);
+        Zug(t, liebender, Charakterzug.Liebender, stufe);
+        var k = t.Laden()!;
+        Assert.Equal(cooldown, Charakterzuege.ProfilVon(k, k.IndexVonId[nah]).ReproCooldownS);
+        Assert.Equal(900, Charakterzuege.ProfilVon(k, k.IndexVonId[fern]).ReproCooldownS);
+    }
+
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(5, true)]
+    public void Liebender_ab_Stufe_5_laesst_Menschen_in_der_Naehe_besser_meditieren(byte stufe, bool schneller)
+    {
+        var t = new TestKarte(kraeuter: 8);
+        var liebender = t.Npc(NpcArt.Mensch, 100, 100);
+        var nah = t.Npc(NpcArt.Mensch, 102, 100);
+        var fern = t.Npc(NpcArt.Mensch, 150, 100);
+        Zug(t, liebender, Charakterzug.Liebender, stufe);
+        foreach (var id in new[] { nah, fern }) t.Kult(id, q => q with { QiBegabt = true, Begabung = 100 });
+        t.Ticken(60);
+        Assert.Equal(schneller, t.Welt.Kultivierung[nah].Qi > t.Welt.Kultivierung[fern].Qi);
+    }
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public void Jedermann_ab_Stufe_3_hungrige_Menschen_in_der_Naehe_essen_mit(byte stufe, bool isstMit)
+    {
+        var t = new TestKarte();
+        var jedermann = t.Npc(NpcArt.Mensch, 100, 100);
+        var jaeger = t.Npc(NpcArt.Mensch, 101, 100, gruendet: true);
+        var hungrig = t.Npc(NpcArt.Mensch, 100, 102);               // keine Familie des Jägers
+        var hase = t.Npc(NpcArt.Hase, 102, 100);
+        Zug(t, jedermann, Charakterzug.Jedermann, stufe);
+        t.Hungrig(hungrig, 100);
+        var k = t.Laden()!;
+        int ij = k.IndexVonId[jaeger], ih = k.IndexVonId[hungrig], ihase = k.IndexVonId[hase];
+        long vorher = k.Zustand[ih].LetzteMahlzeitUs;
+        while (!k.Tot[ihase]) Kampf.NpcGreiftNpcAn(k, ij, ihase, t.Jetzt);
+        Assert.Equal(isstMit, k.Zustand[ih].LetzteMahlzeitUs > vorher);
+    }
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public void Jedermann_ab_Stufe_3_Spender_in_der_Naehe_spenden_doppelt_so_oft(byte stufe, bool spendet)
+    {
+        var t = new TestKarte();
+        var jedermann = t.Npc(NpcArt.Mensch, 100, 100);
+        var spender = t.Npc(NpcArt.Mensch, 102, 100);
+        var empfaenger = t.Npc(NpcArt.Mensch, 103, 100);
+        Zug(t, jedermann, Charakterzug.Jedermann, stufe);
+        t.Kult(spender, q => q with { QiBegabt = true, Qi = 60 });
+        t.Sp.LetzteSpende[spender] = t.Jetzt - 400 * SimZeit.US_PRO_S; // 400 s: über 300, unter 600
+        t.Ticken();
+        Assert.Equal(spendet, t.Welt.Kultivierung[empfaenger].Qi > 0);
+    }
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public void Jedermann_ab_Stufe_3_die_Familie_sammelt_sich_um_ihn(byte stufe, bool sammelt)
+    {
+        var t = new TestKarte(kraeuter: 8);
+        var jedermann = t.Npc(NpcArt.Mensch, 100, 100, gruendet: true);
+        var m = t.Npc(NpcArt.Mensch, 108, 100, gruppe: jedermann); // Mitte bei 104: kein Zusammenhalt nötig
+        Zug(t, jedermann, Charakterzug.Jedermann, stufe);
+        var k = t.Ticken()!;
+        Assert.Equal(sammelt, k.Aktionen[k.IndexVonId[m]] == (byte)Aktion.Versammeln);
+        if (sammelt) Assert.True(t.N(m).PosX < 108);
+    }
+}

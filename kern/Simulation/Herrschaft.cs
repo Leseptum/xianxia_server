@@ -118,6 +118,16 @@ public static class Herrschaft
     public static void HerrschaftsSuchmitte(KartenZustand k, ulong gid, ref int zx, ref int zy)
     {
         if (k.LehenVon.Count == 0 || !k.LehenVon.TryGetValue(gid, out ulong herr)) return;
+        var haeuser = HerrschaftsHaeuserVon(k, herr);
+        if (haeuser == null || haeuser.Count == 0) return;
+        var h = haeuser[k.Rng.Next(haeuser.Count)];
+        zx = h.X; zy = h.Y;
+    }
+
+    // Langhäuser (linke Kachel) aller Familien einer Herrschaft, einmal pro Tick bei Bedarf gesammelt. null = keine.
+    public static List<(short X, short Y)>? HerrschaftsHaeuserVon(KartenZustand k, ulong herr)
+    {
+        if (herr == 0 || k.LehenVon.Count == 0) return null;
         if (k.HerrschaftsHaeuser == null)
         {
             k.HerrschaftsHaeuser = new();
@@ -128,9 +138,7 @@ public static class Herrschaft
                 liste.Add((bau.X, bau.Y));
             }
         }
-        if (!k.HerrschaftsHaeuser.TryGetValue(herr, out var haeuser) || haeuser.Count == 0) return;
-        var h = haeuser[k.Rng.Next(haeuser.Count)];
-        zx = h.X; zy = h.Y;
+        return k.HerrschaftsHaeuser.TryGetValue(herr, out var haeuser) ? haeuser : null;
     }
 
     // ---------------------------------------------------------------- Verhalten (aus NpcHandeln)
@@ -188,7 +196,8 @@ public static class Herrschaft
         k.Aktionen[i] = (byte)Aktion.Herausfordern;
         var ko = k.Npcs[kopf];
         bool passtSichAn = Faehig(k, kopf, FAEHIG_PASST_SICH_AN); // Jedermann: fügt sich ohne Kampf ein
-        if (Cheb(n.PosX, n.PosY, ko.PosX, ko.PosY) > NPC_ANGRIFF_REICHWEITE)
+        int reichweite = passtSichAn ? NPC_ANGRIFF_REICHWEITE : AngriffsReichweite(k, i); // Magier 5: aus der Ferne
+        if (Cheb(n.PosX, n.PosY, ko.PosX, ko.PosY) > reichweite)
             Laufen(k, i, ko.PosX, ko.PosY, weg: false, sprint: true);
         var jetztN = k.Npcs[i];
         if (passtSichAn)
@@ -226,7 +235,7 @@ public static class Herrschaft
 
         k.Aktionen[i] = (byte)Aktion.Herausfordern;
         var ko = k.Npcs[kopf];
-        if (Cheb(n.PosX, n.PosY, ko.PosX, ko.PosY) > NPC_ANGRIFF_REICHWEITE)
+        if (Cheb(n.PosX, n.PosY, ko.PosX, ko.PosY) > AngriffsReichweite(k, i))
             Laufen(k, i, ko.PosX, ko.PosY, weg: false, sprint: true);
         ZielAngreifenWennNah(k, i, new Ziel { Gefunden = true, X = ko.PosX, Y = ko.PosY, NpcIndex = kopf, SpielerIndex = -1 }, jetzt);
         return true;

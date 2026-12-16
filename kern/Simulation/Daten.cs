@@ -73,6 +73,7 @@ public struct KachelDaten
     public byte  Boden;
     public byte  KraeuterMenge;
     public byte  Holz;
+    public byte  SpiritStones;
 }
 
 // = Tabelle Bau: der Bau einer Gruppe, gespeichert wird die linke Kachel.

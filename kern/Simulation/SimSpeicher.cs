@@ -32,6 +32,9 @@ public sealed class SimSpeicher
     // ---- Charakterzüge (Charakterzuege.cs)
     internal readonly Dictionary<ulong, long> LetzteHeilung = new();                        // Heiler -> Spielzeit
     internal readonly Dictionary<ulong, (short X, short Y, byte Steine)> QiOrte = new();     // Entdecker -> bester Qi-Ort
+    internal readonly Dictionary<ulong, (short X, short Y, long BisUs)> Patrouillen = new();  // Held -> Langhaus der Etappe
+    // Neue Familie eines Entdeckers (GruppeId) -> Wegpunkt, restliche Etappen, spätestens bis (NeuesLandZiehen).
+    internal readonly Dictionary<ulong, (short X, short Y, byte Etappen, long BisUs)> NeuesLand = new();
 
     // ---- Herrschaft (Herrschaft.cs): laufende Herausforderung pro Herrscher und frühestens nächste Suche.
     internal readonly Dictionary<ulong, (ulong Kopf, ulong Familie, long BisUs)> Herausforderungen = new();
@@ -53,6 +56,7 @@ public sealed class SimSpeicher
         QiPuffer.Remove(npcId);
         LetzteHeilung.Remove(npcId);
         QiOrte.Remove(npcId);
+        Patrouillen.Remove(npcId);
         Herausforderungen.Remove(npcId);
         HerausforderungPause.Remove(npcId);
     }

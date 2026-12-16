@@ -24,6 +24,9 @@ export const AKTION_NAMEN = [
   "heilt einen Verletzten",
   "rückt zur kämpfenden Gruppe auf",
   "fordert ein Familienoberhaupt heraus",
+  "patrouilliert zwischen den Langhäusern",
+  "zieht in neues Land",
+  "sammelt sich um den Jedermann",
 ];
 
 /** Eine Wirkung eines Charakterzugs: gilt ab dieser Kultivierungsstufe. */
@@ -46,10 +49,13 @@ export const ZUG_WIRKUNGEN: ZugWirkungText[][] = [
     { stufe: 1, text: "genügsam: später hungrig, hält länger ohne Nahrung durch" },
     { stufe: 1, text: "spendet dem Menschen mit dem wenigsten Qi" },
     { stufe: 1, text: "fügt sich ohne Kampf in eine Herrschaft ein" },
+    { stufe: 3, text: "Gemeinschaft: Hungrige in der Nähe essen von der Beute mit, Spender spenden doppelt so oft, Familie und Herrschaft sammeln sich um ihn" },
   ], // Jedermann
   [
     { stufe: 1, text: "+50 % HP und Schaden" },
     { stufe: 1, text: "hilft jedem angegriffenen Menschen in der Nähe" },
+    { stufe: 3, text: "patrouilliert zwischen den Langhäusern seiner Herrschaft, hilft aus 12 statt 8 Feldern" },
+    { stufe: 5, text: "ermutigt: Menschen in der Nähe +25 % Schaden, sie helfen jedem Angegriffenen" },
   ], // Held
   [
     { stufe: 1, text: "spendet doppelt so oft, schon ab 25 % Qi" },
@@ -60,11 +66,15 @@ export const ZUG_WIRKUNGEN: ZugWirkungText[][] = [
     { stufe: 1, text: "+2 Felder Sicht, doppelt weite Streifzüge" },
     { stufe: 1, text: "zieht allein umher (kein Zusammenhalt)" },
     { stufe: 1, text: "merkt sich Spirit-Stone-Orte und meditiert dort" },
+    { stufe: 3, text: "kartiert: Familie und Herrschaft finden Futter und Bauplätze besser" },
+    { stufe: 5, text: "neues Land: führt bei einer Teilung die neue Familie aus der Herrschaft, zieht umher und siedelt weit weg" },
   ], // Entdecker
   [{ stufe: 1, text: "trennt sich von seiner Familie und führt eine eigene" }], // Rebell
   [
     { stufe: 1, text: "halbe Wartezeit für Kinder" },
     { stufe: 1, text: "Kinder 1:20 statt 1:100 Qi-begabt" },
+    { stufe: 3, text: "Paare in der Nähe: Wartezeit für Kinder ×0,75" },
+    { stufe: 5, text: "Schönheit: Menschen in der Nähe meditieren 25 % schneller" },
   ], // Liebender
   [], // Schöpfer: wartet auf Ressourcen
   [
@@ -77,10 +87,14 @@ export const ZUG_WIRKUNGEN: ZugWirkungText[][] = [
     { stufe: 1, text: "spendet den Begabtesten" },
     { stufe: 1, text: "Fehlschlag kostet nur ein Viertel des Qi" },
     { stufe: 1, text: "lehrt: Nicht-Sammler in der Nähe erwachen leichter (+10 Punkte)" },
+    { stufe: 5, text: "wer in seiner Nähe erwacht, wird zur Hälfte Weiser, Unschuldiger oder Fürsorger" },
+    { stufe: 10, text: "weckt alle 5 Minuten mit 20 % die Begabung des Begabtesten in Sicht" },
   ], // Weiser
   [
     { stufe: 1, text: "+15 Punkte Durchbruchchance" },
     { stufe: 1, text: "doppelter Spirit-Stone-Bonus beim Meditieren" },
+    { stufe: 5, text: "Zauberkampf: greift aus 3 Feldern an (2 Qi pro Angriff)" },
+    { stufe: 10, text: "erschafft alle 10 Minuten einen Spirit Stone auf seiner Kachel (25 % seines Qi-Maximums, bis 5)" },
   ], // Magier
   [
     { stufe: 1, text: "führt seine Familie, fordert Oberhäupter in Reichweite seiner Langhäuser heraus (Kampf bis zum Tod) - gewinnt er, gehört ihm die Familie bzw. die ganze Herrschaft des Besiegten" },

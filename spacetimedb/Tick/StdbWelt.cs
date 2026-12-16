@@ -25,6 +25,7 @@ public static partial class Module
             t.Boden = kachel.Boden;
             t.KraeuterMenge = kachel.KraeuterMenge;
             t.Holz = kachel.Holz;
+            t.SpiritStones = kachel.SpiritStones;
             ctx.Db.WorldTile.TileId.Update(t);
             letzteKachel = t;
         }

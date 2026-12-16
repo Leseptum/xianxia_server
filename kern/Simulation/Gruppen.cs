@@ -26,9 +26,24 @@ public static class Gruppen
             liste.Sort((a, b) => k.Zustand[b].GeburtUs.CompareTo(k.Zustand[a].GeburtUs)); // jüngste zuerst
             int gehen = (liste.Count + 1) / 2;
             if (gehen < 1 || gehen > liste.Count) continue;
+            v.Teilungen[k.Npcs[liste[0]].Art]++;
+
+            // Entdecker ab Stufe 5 (neues Land): er geht mit und führt die neue Familie - sie verlässt die Herrschaft
+            // und zieht erst umher (NeuesLandZiehen). Ist er selbst der Gründer, bleibt er (die Familie trägt seine Id).
+            int entdecker = liste.FindIndex(j => Faehig(k, j, FAEHIG_NEUES_LAND));
+            if (entdecker >= 0)
+            {
+                int e = liste[entdecker];
+                liste.RemoveAt(entdecker);
+                ulong fuehrer = k.Npcs[e].NpcId;
+                GruppeWechseln(k, e, fuehrer);
+                for (int t = 0; t < gehen - 1 && t < liste.Count; t++) GruppeWechseln(k, liste[t], fuehrer);
+                NeuesLandBeginnen(k, e, fuehrer);
+                continue;
+            }
+
             ulong neu = k.Npcs[liste[gehen - 1]].NpcId; // ältestes der Gehenden
             for (int t = 0; t < gehen; t++) GruppeWechseln(k, liste[t], neu);
-            v.Teilungen[k.Npcs[liste[0]].Art]++;
             if (k.LehenVon.TryGetValue(gid, out ulong herr)) LehenSetzen(k, neu, herr); // die neue Familie bleibt in der Herrschaft
         }
     }

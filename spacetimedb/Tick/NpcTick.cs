@@ -63,7 +63,7 @@ public static partial class Module
         Tick.Simulieren(k);
         var (npcGeschrieben, zustandGeschrieben, zustandNeu) = ZustandSpeichern(ctx, k);
         messung.Punkt($"speichern K{mapId} ({npcGeschrieben} npc, {zustandGeschrieben} zustand, {zustandNeu} neu)");
-        int terrain = k.BodenAenderungen.Count + k.KraeuterAenderungen.Count;
+        int terrain = k.BodenAenderungen.Count + k.KraeuterAenderungen.Count + k.SteineAenderungen.Count;
         TerrainAenderungenSpeichern(ctx, k);
         messung.Punkt($"terrain K{mapId} ({terrain} Änderungen)");
         EinblickeSchreiben(ctx, k);

@@ -79,6 +79,7 @@ public static class Statistik
         RudelzieleAufraeumen(sp, jetzt);
         BauzieleAufraeumen(sp, jetzt);
         UmwegeAufraeumen(sp, jetzt);
+        ZugGedaechtnisAufraeumen(sp, jetzt);
         sp.Log.Info($"Oeko Karte {k.MapId}: {k.Lebend} NPCs [{string.Join(",", k.ArtAnzahl)}], " +
                  $"+{Summe(z.Geboren)} geboren, -{Summe(z.Verhungert)} verhungert, -{Summe(z.Altersschwach)} Alter, " +
                  $"{Summe(z.Gerissen)} gerissen, {Summe(z.DurchSpieler)} durch Spieler seit letztem Log");
@@ -251,6 +252,9 @@ public sealed class VerhaltenZaehler
 public sealed class KultivierungsZaehler
 {
     public int Spenden, Versuche, Erfolge, Erwacht, Geheilt;
+    // Höhere Stufen: Etappen (Held 3), Fernangriffe (Magier 5), Spirit Stones (Magier 10), geweckte Begabungen
+    // (Weiser 10), ruhige Züge (Weiser 5), Auszüge in neues Land (Entdecker 5), Mitesser (Jedermann 3), Versammeln-Ticks.
+    public int Patrouillen, Fernangriffe, Steine, Geweckt, Weitergegeben, NeuesLand, Mitgegessen, Versammelt;
 }
 
 // Zähler für die Logzeile "Herrschaft Karte N".

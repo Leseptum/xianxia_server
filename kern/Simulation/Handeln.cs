@@ -2,8 +2,9 @@ namespace Xianxia.Simulation;
 
 // Ein Entscheidungsschritt pro NPC und Tick, in fester Priorität: Alarm (auch Held, Herrschaft) -> kämpfende
 // Gruppe: zusammenrücken -> Bedrohung fliehen -> hungrig jagen -> Rudeljagd -> hungrig Kräuter fressen/suchen
-// -> Streifzug -> Bausuche -> zum Bau (paarungsbereit) -> herausfordern (Herrscher, seine Familie kämpft mit) -> Qi spenden ->
-// Zusammenhalt -> heilen -> Leerlauf der Charakterzüge -> meditieren -> mit WanderChance wandern.
+// -> Streifzug -> neues Land (Entdecker) -> Bausuche -> zum Bau (paarungsbereit) -> herausfordern (Herrscher, seine Familie
+// kämpft mit) -> Qi spenden -> Zusammenhalt -> heilen -> Leerlauf der Charakterzüge (auch Patrouille des Helden) ->
+// meditieren -> versammeln (Jedermann) -> mit WanderChance wandern.
 // Jeder Zweig setzt k.Aktionen[i] (Einblick, Statistik) - ein neuer Zweig braucht eine neue Aktion.
 public static class Handeln
 {
@@ -30,7 +31,7 @@ public static class Handeln
             if (p.Schaden > 0 && Beschuetzen(k, i, feind, jetzt)) return; // Fürsorger stellt sich dazwischen
             if (p.Schaden > 0)
             {
-                Laufen(k, i, feind.X, feind.Y, weg: false, sprint: true);
+                if (!AusDerFerne(k, i, feind.X, feind.Y)) Laufen(k, i, feind.X, feind.Y, weg: false, sprint: true); // Magier 5
                 ZielAngreifenWennNah(k, i, feind, jetzt);
             }
             else
@@ -61,7 +62,7 @@ public static class Handeln
                 if (beute.NpcIndex >= 0) RudelzielMelden(k, i, beute.NpcIndex, jetzt);
                 var vorher = k.Npcs[i];
                 var ausdauerVorher = AusdauerJetzt(p, k.Zustand[i], jetzt, out _);
-                Laufen(k, i, beute.X, beute.Y, weg: false, sprint: true);
+                if (!AusDerFerne(k, i, beute.X, beute.Y)) Laufen(k, i, beute.X, beute.Y, weg: false, sprint: true);
                 JagdZaehlen(k, i, Cheb(vorher.PosX, vorher.PosY, beute.X, beute.Y), vorher.PosX, vorher.PosY, beute.NpcIndex, ausdauerVorher);
                 ZielAngreifenWennNah(k, i, beute, jetzt);
                 return;
@@ -99,6 +100,8 @@ public static class Handeln
         // Gruppe ohne Bau (frisch abgespalten, neu gebildet, Bau übermalt): alle Mitglieder ziehen zu
         // einem freien Bauplatz, dort wird gegraben. Ersetzt das Abwandern aus dem Gedränge - das staute
         // die Wölfe an der Küste, wo sie sich gegenseitig die Fortpflanzung sperrten (08.12.2026).
+        // Entdecker ab Stufe 5: seine neue Familie zieht erst umher, bevor sie in neuem Land einen Bauplatz sucht.
+        if (NeuesLandZiehen(k, i, jetzt)) return;
         if (BauSuchen(k, i, p, jetzt)) { k.Aktionen[i] = (byte)Aktion.BauSuchen; return; }
         m.Schritt("bausuchen");
 
@@ -118,7 +121,8 @@ public static class Handeln
 
         // Zusammenhalt: zu weit vom Gruppenmittelpunkt entfernt -> zurück zur Gruppe.
         var gid = k.Zustand[i].GruppeId;
-        if (gid != 0 && k.Gruppen.TryGetValue(gid, out var gruppe) && gruppe.Anzahl > 1 && !OhneZusammenhalt(k, i))
+        if (gid != 0 && k.Gruppen.TryGetValue(gid, out var gruppe) && gruppe.Anzahl > 1 && !OhneZusammenhalt(k, i)
+            && !Patrouilliert(k, i)) // Held auf einer Etappe zwischen den Langhäusern
         {
             var n = k.Npcs[i];
             if (Cheb(n.PosX, n.PosY, gruppe.MitteX, gruppe.MitteY) > GRUPPEN_RADIUS)
@@ -139,6 +143,9 @@ public static class Handeln
         // Satt und untätig: sammelfähige Menschen meditieren statt zu wandern.
         if (KultivierungMeditieren(k, i, hungrig)) return;
         m.Schritt("meditieren");
+
+        // Statt zu wandern: zum Jedermann der Familie/Herrschaft (Gemeinschaft, Stufe 3).
+        if (Versammeln(k, i, hungrig)) return;
 
         if (p.WandertBeiLeerlauf && k.Rng.NextDouble() < p.WanderChance)
         {

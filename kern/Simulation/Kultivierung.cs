@@ -172,7 +172,8 @@ public static class Kultivierung
         ref readonly var w = ref Wirkung(q); // Weiser schneller, Magier doppelter Spirit-Stone-Bonus
         byte steine = k.Steine.Length > 0 ? k.Steine[n.PosX + n.PosY * WELT_BREITE] : (byte)0;
         double rate = QI_NPC_PRO_S * QiFaktor(q.Begabung, q.Stufe) * w.MeditationFaktor
-                      * (1 + QI_SPIRIT_STEIN * steine * w.SpiritSteinFaktor);
+                      * (1 + QI_SPIRIT_STEIN * steine * w.SpiritSteinFaktor)
+                      * (AuraHat(k, i, AURA_SCHOENHEIT) ? SCHOENHEIT_MEDITATION : 1.0); // Liebender 5 in der Nähe
         puffer_.TryGetValue(q.NpcId, out double puffer);
         puffer += rate;
         double ganz = Math.Floor(puffer);
@@ -205,8 +206,9 @@ public static class Kultivierung
         var sp = k.Sp;
         ref readonly var w = ref Wirkung(q); // Fürsorger: öfter und schon ab 25 %
         if (q.Qi < Math.Max(1UL, (ulong)(q.QiMaximum * w.SpendeAbAnteil))) { sp.Spendeziele.Remove(n.NpcId); return false; }
-        if (sp.LetzteSpende.TryGetValue(n.NpcId, out long zuletzt)
-            && jetzt - zuletzt < (long)(SPENDE_ABSTAND_S * w.SpendeAbstandFaktor * US_PRO_S)) return false;
+        double abstand = SPENDE_ABSTAND_S * w.SpendeAbstandFaktor
+                         * (AuraHat(k, i, AURA_GEMEINSCHAFT) ? GEMEINSCHAFT_SPENDE_FAKTOR : 1.0); // Jedermann 3 in der Nähe
+        if (sp.LetzteSpende.TryGetValue(n.NpcId, out long zuletzt) && jetzt - zuletzt < (long)(abstand * US_PRO_S)) return false;
 
         int e = SpendeEmpfaenger(k, i, jetzt);
         if (e < 0) { sp.Spendeziele.Remove(n.NpcId); return false; }
@@ -297,7 +299,13 @@ public static class Kultivierung
             q.Qi = 0;
             if (q.Charakterzug == 0)
             {
-                q.Charakterzug = (byte)k.Rng.Next(1, CHARAKTERZUEGE + 1);
+                // Weiser ab Stufe 5 in der Nähe (Wissen weitergeben): oft ein ruhiger Zug statt eines zufälligen.
+                if (i >= 0 && AuraHat(k, i, AURA_WISSEN) && k.Rng.NextDouble() < WISSEN_CHANCE)
+                {
+                    q.Charakterzug = (byte)RUHIGE_ZUEGE[k.Rng.Next(RUHIGE_ZUEGE.Length)];
+                    z.Weitergegeben++;
+                }
+                else q.Charakterzug = (byte)k.Rng.Next(1, CHARAKTERZUEGE + 1);
                 z.Erwacht++;
                 k.Sp.Log.Info($"Karte {k.MapId}: Mensch #{npcId} erwacht (Stufe {q.Stufe}, {(Charakterzug)q.Charakterzug}).");
             }
@@ -334,7 +342,10 @@ public static class Kultivierung
         var z = KultZaehler(k);
         k.Sp.Log.Info($"Kultivierung Karte {k.MapId}: begabt {begabt}, sammeln {sammeln}, stufen [{string.Join(",", stufen)}], " +
                  $"spenden {z.Spenden}, durchbrueche {z.Erfolge}/{z.Versuche}, erwacht {z.Erwacht}, geheilt {z.Geheilt} seit letztem Log, " +
-                 $"zuege [{string.Join(",", new ArraySegment<int>(zuege, 1, CHARAKTERZUEGE))}]");
+                 $"zuege [{string.Join(",", new ArraySegment<int>(zuege, 1, CHARAKTERZUEGE))}], " +
+                 $"hoehere stufen: patrouillen {z.Patrouillen}, fernangriffe {z.Fernangriffe}, steine {z.Steine}, " +
+                 $"geweckt {z.Geweckt}, weitergegeben {z.Weitergegeben}, neues land {z.NeuesLand}, mitgegessen {z.Mitgegessen}, " +
+                 $"versammelt {z.Versammelt}");
         k.Sp.KultivierungsZaehler[k.MapId] = new KultivierungsZaehler();
     }
 }

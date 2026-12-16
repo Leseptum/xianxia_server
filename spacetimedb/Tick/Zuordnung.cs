@@ -109,6 +109,7 @@ public static partial class Module
     private static KachelDaten SimKachel(in WorldTile r) => new KachelDaten
     {
         TileId = r.TileId, MapId = r.MapId, X = r.X, Y = r.Y, Boden = r.Boden, KraeuterMenge = r.KraeuterMenge, Holz = r.Holz,
+        SpiritStones = r.SpiritStones,
     };
 
     private static BauDaten SimBau(in Bau r) => new BauDaten { GruppeId = r.GruppeId, MapId = r.MapId, Art = r.Art, X = r.X, Y = r.Y };

@@ -23,6 +23,9 @@ public enum Aktion : byte
     Heilen           = 16, // Fürsorger heilt einen verletzten Menschen mit Qi (Charakterzuege.cs)
     KampfSammeln     = 17, // Gruppe kämpft, Feind außer Reichweite: rückt zur Gruppenmitte auf (KampfSammeln)
     Herausfordern    = 18, // Herrscher fordert das Oberhaupt einer fremden Familie heraus, seine Familie kämpft mit (Herrschaft.cs)
+    Patrouille       = 19, // Held ab Stufe 3: zieht zwischen den Langhäusern seiner Familie/Herrschaft (Charakterzuege.cs)
+    NeuesLand        = 20, // Familie eines Entdeckers ab Stufe 5 zieht in neues Land
+    Versammeln       = 21, // Mensch geht zum Jedermann seiner Familie/Herrschaft (Gemeinschaft)
 }
 
 public enum Ausdauer : byte
@@ -61,13 +64,13 @@ public struct EinblickDaten
 
 public static class Einblick
 {
-    public const int AKTIONEN = 19; // Anzahl Werte in Aktion
+    public const int AKTIONEN = 22; // Anzahl Werte in Aktion
 
     public static readonly string[] AKTION_KURZ =
     {
         "?", "nichts", "wandert", "verteidigt", "alarmflucht", "flucht", "jagd", "frisst", "futtersuche",
         "streifzug", "zusammenhalt", "rudeljagd", "zumbau", "bausuche", "meditiert", "spendet", "heilt",
-        "kampfsammeln", "fordert",
+        "kampfsammeln", "fordert", "patrouille", "neuesland", "versammelt",
     };
 
     // Ausdauerzustand wie in Laufen (festes Fenster: Sprint, dann Erholung), Rest = bis zum Wechsel.

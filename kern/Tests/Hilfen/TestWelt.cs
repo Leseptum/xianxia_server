@@ -36,7 +36,7 @@ public sealed class TestWelt : ISimWelt
         return new KachelDaten
         {
             TileId = tileId, MapId = MapId, X = (short)(i % WELT_BREITE), Y = (short)(i / WELT_BREITE),
-            Boden = Boden[i], KraeuterMenge = Kraeuter[i], Holz = Holz[i],
+            Boden = Boden[i], KraeuterMenge = Kraeuter[i], Holz = Holz[i], SpiritStones = Steine[i],
         };
     }
 
@@ -46,6 +46,7 @@ public sealed class TestWelt : ISimWelt
         Boden[i] = kachel.Boden;
         Kraeuter[i] = kachel.KraeuterMenge;
         Holz[i] = kachel.Holz;
+        Steine[i] = kachel.SpiritStones;
     }
 
     public bool IstGeschont(ulong tileId) => Schonung.Contains(tileId);

@@ -120,22 +120,29 @@ public static class Kampf
         return Ziel.Keins;
     }
 
-    // Greift das Ziel (NPC oder Spieler) an, falls es nach dem Laufen in Reichweite steht.
+    // Greift das Ziel (NPC oder Spieler) an, falls es nach dem Laufen in Reichweite steht (AngriffsReichweite: der
+    // Magier ab Stufe 5 aus der Ferne, für Qi).
     public static void ZielAngreifenWennNah(KartenZustand k, int i, Ziel ziel, long jetzt)
     {
         var n = k.Npcs[i];
+        int reichweite = AngriffsReichweite(k, i);
+        int abstand;
         if (ziel.NpcIndex >= 0)
         {
             if (k.Tot[ziel.NpcIndex]) return;
             var f = k.Npcs[ziel.NpcIndex];
-            if (Cheb(n.PosX, n.PosY, f.PosX, f.PosY) <= NPC_ANGRIFF_REICHWEITE)
-                NpcGreiftNpcAn(k, i, ziel.NpcIndex, jetzt);
+            abstand = Cheb(n.PosX, n.PosY, f.PosX, f.PosY);
+            if (abstand > reichweite) return;
+            if (abstand > NPC_ANGRIFF_REICHWEITE) ZauberWirken(k, i);
+            NpcGreiftNpcAn(k, i, ziel.NpcIndex, jetzt);
         }
         else if (ziel.SpielerIndex >= 0)
         {
             var sp = k.Spieler[ziel.SpielerIndex];
-            if (Cheb(n.PosX, n.PosY, (int)Math.Round(sp.PosX), (int)Math.Round(sp.PosY)) <= NPC_ANGRIFF_REICHWEITE)
-                NpcGreiftSpielerAn(k, i, ziel.SpielerIndex, jetzt);
+            abstand = Cheb(n.PosX, n.PosY, (int)Math.Round(sp.PosX), (int)Math.Round(sp.PosY));
+            if (abstand > reichweite) return;
+            if (abstand > NPC_ANGRIFF_REICHWEITE) ZauberWirken(k, i);
+            NpcGreiftSpielerAn(k, i, ziel.SpielerIndex, jetzt);
         }
     }
 
@@ -265,6 +272,7 @@ public static class Kampf
                 esser.Add(j);
             }
         }
+        if (AuraHat(k, jaeger, AURA_GEMEINSCHAFT)) GemeinschaftIsstMit(k, jaeger, esser, jetzt); // Jedermann 3
         foreach (int j in esser)
         {
             var p = ProfilVon(k, j);

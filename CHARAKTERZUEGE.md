@@ -12,7 +12,11 @@ Entwurf, wird Typ für Typ mit dem Nutzer festgelegt (seit 11.12.2026). Quelle d
   stattdessen wurde der Tick der Menschen beschleunigt (555 → 301 ms bei ~3.650 Menschen, `PLAN.md`).
 - **12.12.2026 – D Herrschaft umgesetzt** (`kern/Simulation/Herrschaft.cs`, ohne die Halle der Stufe 10), dazu „Passt sich an“ des
   Jedermann (Aufnahme ohne Kampf). Entscheidungen zu den offenen Punkten unten beim Herrscher.
-- **Als Nächstes**: C – höhere Stufen (ohne Gebäude), E – Gebäude der Stufe 10 (Halle u. a.).
+- **16.12.2026 – C höhere Stufen (ohne Gebäude) umgesetzt** (`kern/Simulation/Charakterzuege.cs`), Zahlen und
+  Auslegungen mit dem Nutzer abgestimmt, Einzelheiten unten im Abschnitt „Phase C“. Stand auf Karte 2 an diesem Tag
+  (3.725 Menschen): 501 auf Stufe ≥ 3, 266 auf ≥ 5, 23 auf ≥ 10 – davon Rebellen 212/154/17 (sie zahlen keinen Tribut),
+  Entdecker nur 2/0/0 und Magier 35/9/0, ihre höheren Wirkungen sind also vorerst kaum zu sehen.
+- **Als Nächstes**: E – Gebäude der Stufe 10 (Halle u. a.).
 
 ## Grundregeln
 
@@ -162,6 +166,27 @@ Offen: Stufen für Räuberbande und Aufstand; Achtung – Räuber sind 2026-12-0
 | 10 | Gebäude **Tempel**: Menschen im Umkreis meditieren besser; Spieler können dort sicher rasten. |
 
 Offen: ab welcher Stufe Tiere ihm vertrauen.
+
+## Phase C – höhere Stufen ohne Gebäude (umgesetzt 16.12.2026)
+
+Auren wie in Phase B im Umkreis `AURA_RADIUS` 4 (Tschebyschew), aus derselben Zellschleife; Werte in `Charakterzuege.cs`.
+
+| Zug, Stufe | Umsetzung |
+|---|---|
+| Held 3 – behütet Gebiet | Im Leerlauf bricht er mit 5 % pro Tick zu einem zufälligen Langhaus seiner Herrschaft auf (ohne Herrschaft: zu dem seiner Familie), läuft die Etappe durch (bis 3 Felder, höchstens 120 s, der Zusammenhalt hält ihn dabei nicht zurück) und rastet dort (meditiert). Aktion `Patrouille`. Er hilft Angegriffenen aus 12 statt 8 Feldern. |
+| Held 5 – ermutigt | Aura: Menschen in der Nähe machen ×1,25 Schaden und helfen jedem angegriffenen Menschen wie ein Held. „Fliehen nicht“ entfällt – Menschen fliehen ohnehin nie (Nutzer: so ersetzt). |
+| Weiser 5 – Wissen weitergeben | Wer in seiner Aura erwacht, bekommt mit 50 % einen ruhigen Zug – Weiser, Unschuldiger oder Fürsorger, gleich verteilt (Nutzer: „vorerst ok“). |
+| Weiser 10 – Begabung wecken | Alle 300 Spielsekunden mit 20 %: der begabteste Mensch in seiner Sicht, der nicht sammeln kann, wird Qi-begabt. Ohne Bibliothek. |
+| Magier 5 – Zauberkampf | Greift aus 3 Feldern an (Alarm, Jagd, Herausforderung, Mitkämpfen) und bleibt dafür stehen; jeder Angriff über 1 Feld kostet 2 Qi, ohne Qi Nahkampf. |
+| Magier 10 – Steine erschaffen | Alle 600 Spielsekunden, wenn sein Qi mindestens halb voll ist: 25 % seines Qi-Maximums → +1 Spirit Stone auf seiner Kachel (bis 5, nicht auf Wasser/Fels/Bauen). Schreibt `WorldTile` und den Terrain-Cache (`SteineAendern`). |
+| Entdecker 3 – kartiert | Alle Menschen seiner Familie und seiner Herrschaft prüfen beim Streifzug 16 statt 8 Ziele und bei der Bauplatzsuche 32 statt 16 Kandidaten. |
+| Entdecker 5 – neues Land | Teilt sich seine Familie, geht er mit der jüngeren Hälfte und wird ihr Gründer (ist er selbst der Gründer der alten Familie, bleibt er). Die neue Familie verlässt die Herrschaft (Nutzer) und zieht umher (Nutzer): 3 Etappen à 30–50 Felder, jeweils zum besten von 8 Wegpunkten (viel Gras, wenige Langhäuser im Umkreis 10), die Familie folgt ihm; danach (spätestens nach 900 s) sucht sie dort einen Bauplatz. Aktion `NeuesLand`. |
+| Liebender 3 – Paare ringsum | Aura: Wartezeit für Kinder ×0,75. |
+| Liebender 5 – Schönheit | Aura: Meditation ×1,25. |
+| Jedermann 3 – Gemeinschaft | Aura (er selbst gehört dazu): reißt ein Mensch darunter Beute, essen die hungrigen Menschen unter der Aura in 8 Feldern mit (je 1/n wie im Rudel; Kräuter bleiben eine Mahlzeit für einen); Sammler darunter spenden doppelt so oft (300 statt 600 s). Nicht-Sammler seiner Familie/Herrschaft, die sonst wandern würden, sammeln sich um ihn (bis 3 Felder, aus höchstens 12; ein Jedermann einer anderen Familie nur, solange er im Zusammenhalt der eigenen liegt). Aktion `Versammeln`. |
+
+Logzeile `Kultivierung Karte N` endet mit `hoehere stufen: patrouillen, fernangriffe, steine, geweckt, weitergegeben,
+neues land, mitgegessen, versammelt` (seit letztem Log; `versammelt` zählt Ticks).
 
 ## Später auszuarbeiten
 

@@ -62,7 +62,8 @@ public static class Baue
             int besteX = -1, besteY = -1, besteDistanz = int.MaxValue;
             if (BauplatzFrei(k.Boeden, n.PosX, n.PosY, pb)) { besteX = n.PosX; besteY = n.PosY; besteDistanz = Cheb(mx, my, n.PosX, n.PosY); }
             int radius = Math.Max(3 * pb.BauAbstand, 16);
-            for (int v = 0; v < BAUSUCHE_VERSUCHE && besteDistanz > 0; v++)
+            int versuche = Faehig(k, i, FAEHIG_KARTIERT) ? BAUSUCHE_VERSUCHE * KARTIERT_FAKTOR : BAUSUCHE_VERSUCHE; // Entdecker 3
+            for (int v = 0; v < versuche && besteDistanz > 0; v++)
             {
                 double winkel = k.Rng.NextDouble() * Math.PI * 2;
                 int d = k.Rng.Next(1, radius + 1);

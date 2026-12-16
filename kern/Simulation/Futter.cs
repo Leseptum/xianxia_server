@@ -86,7 +86,8 @@ public static class Futter
             bool abwaegen = e == Ernaehrung.Pflanzen || e == Ernaehrung.Alles;
             bool gefunden = false;
             int besteWertung = -1;
-            for (int versuch = 0; versuch < 8 && (abwaegen || !gefunden); versuch++)
+            int versuche = Faehig(k, i, FAEHIG_KARTIERT) ? 8 * KARTIERT_FAKTOR : 8; // Entdecker 3 in Familie/Herrschaft
+            for (int versuch = 0; versuch < versuche && (abwaegen || !gefunden); versuch++)
             {
                 double winkel = k.Rng.NextDouble() * Math.PI * 2;
                 int d = (int)(k.Rng.Next(STREIFZUG_MIN, STREIFZUG_MAX + 1) * StreifzugFaktor(k, i)); // Entdecker: weiter

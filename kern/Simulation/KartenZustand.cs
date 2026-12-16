@@ -21,7 +21,9 @@ public sealed class KartenZustand
     public byte[]       Kraeuter = Array.Empty<byte>();
     public bool         KraeuterGeteilt;
     public List<(int Idx, byte Menge)> KraeuterAenderungen = new(); // gefressen in diesem Tick
-    public byte[]       Steine = Array.Empty<byte>(); // Spirit Stones pro Kachel (ändern sich nur im Editor)
+    public byte[]       Steine = Array.Empty<byte>(); // Spirit Stones pro Kachel (Editor, Magier ab Stufe 10)
+    public bool         SteineGeteilt;
+    public List<(int Idx, byte Menge)> SteineAenderungen = new(); // vom Magier erschaffen in diesem Tick
     public byte[]       Belegt = new byte[WELT_BREITE * WELT_HOEHE]; // NPCs je Kachel (Frei/Belegen)
 
     public NpcDaten[]        Npcs = Array.Empty<NpcDaten>();
@@ -59,7 +61,11 @@ public sealed class KartenZustand
     public bool[]       Vertraut = Array.Empty<bool>();
     // Fähigkeits-Bits erwachter Menschen (FAEHIG_*, ZuegeAnwenden) - die Zweige fragen ein Array statt
     // jedes Mal Kultivierungszeile und Zugwirkung nachzuschlagen. Leer, solange niemand erwacht ist.
-    public ushort[]     Faehig = Array.Empty<ushort>();
+    public uint[]       Faehig = Array.Empty<uint>();
+    // Jedermann ab Stufe 3: Familie (GruppeId) bzw. Herrscher (NpcId) -> Indizes der Jedermänner, um die sich ihre
+    // Leute sammeln (Versammeln). null, solange es keinen gibt.
+    public Dictionary<ulong, List<int>>? VersammlerFamilie;
+    public Dictionary<ulong, List<int>>? VersammlerHerrschaft;
     // Pro Tick vorberechnet (Kultivierung.Aufbereiten), damit nicht jeder Mensch seine Umgebung absucht:
     public List<int>    Empfaenger = new();  // Menschen, die Qi empfangen können (Spendensuche)
     public List<int>    Angegriffen = new(); // Menschen mit aktivem Alarm (HeldenAlarm); NpcGreiftNpcAn ergänzt
@@ -96,6 +102,7 @@ public sealed class KartenZustand
             Kraeuter         = kraeuter,
             KraeuterGeteilt  = terrainGeteilt,
             Steine           = steine,
+            SteineGeteilt    = terrainGeteilt,
             Npcs             = npcs,
             Zustand          = new NpcZustandDaten[n],
             Tot              = new bool[n],
@@ -164,6 +171,18 @@ public sealed class KartenZustand
         if (KraeuterGeteilt) { Kraeuter = (byte[])Kraeuter.Clone(); KraeuterGeteilt = false; }
         Kraeuter[idx] = menge;
         KraeuterAenderungen.Add((idx, menge));
+    }
+
+    // Spirit Stones durch die Simulation (Magier ab Stufe 10): wie KraeuterAendern.
+    public void SteineAendern(int idx, byte menge)
+    {
+        if (SteineGeteilt || Steine.Length == 0)
+        {
+            Steine = Steine.Length == 0 ? new byte[WELT_BREITE * WELT_HOEHE] : (byte[])Steine.Clone();
+            SteineGeteilt = false;
+        }
+        Steine[idx] = menge;
+        SteineAenderungen.Add((idx, menge));
     }
 }
 
