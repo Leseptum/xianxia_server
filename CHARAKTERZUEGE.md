@@ -188,6 +188,14 @@ Auren wie in Phase B im Umkreis `AURA_RADIUS` 4 (Tschebyschew), aus derselben Ze
 Logzeile `Kultivierung Karte N` endet mit `hoehere stufen: patrouillen, fernangriffe, steine, geweckt, weitergegeben,
 neues land, mitgegessen, versammelt` (seit letztem Log; `versammelt` zählt Ticks).
 
+**Gemessen 16.12.2026** auf einer Kopie der Live-Welt (Wegwerf-Server, ~7.600 NPCs: ~3.800 Menschen auf Karte 2, ~3.700
+Tiere auf Karte 1, Zeitraffer 1, 3 Kerne), alter und neuer Build abwechselnd je 8 min über denselben Daten: Tick
+alt 719/736 ms, neu 734/725 ms – gleich innerhalb des Rauschens; `handeln` Karte 2 alt 345/372, neu 354/351 ms;
+`laden_zuege` Karte 2 +3 ms (12,5 → 15,8 ms: neue Auren, Kartiert-Durchlauf, Takte). Im Betrieb pro Spielminute auf
+Karte 2: einige Patrouillen, 2–12 ruhige Züge weitergegeben, ~800–1.400 Versammeln-Ticks, gelegentlich eine geweckte
+Begabung (zwei Weise auf Stufe 10); Fernangriffe, Steine, neues Land und Mitessen kamen nicht vor (Kämpfe sind selten,
+niemand ist Magier 10 oder Entdecker 5). Danach mit `publish.sh local` auf die Live-Welt gebracht (ohne Fehler).
+
 ## Später auszuarbeiten
 
 - **Ressourcen**: Magierturm, Schöpfer (Weizenfelder, Werkzeuge, Werkstatt), Markt des Jedermann.
